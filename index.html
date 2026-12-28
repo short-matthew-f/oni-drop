@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#101027">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Oni Drop">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Oni Drop</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<script defer src="engine.js"></script>
+<script defer src="monsters.js"></script>
+<script defer src="art.js"></script>
+<script defer src="table.js"></script>
+<script defer src="game.js"></script>
+<script defer src="updates.js"></script>
+</head>
+<body>
+<main>
+ <div class="title" aria-label="Oni Drop" role="img"><canvas id="logo" width="128" height="82"></canvas></div>
+ <div class="stats panel">
+  <div class="wave">Wave <b id="number">01</b><span class="small" id="kills">0 / 7</span></div>
+  <div id="progress"></div>
+  <div class="hp"><span>Gate</span><div id="hearts"></div></div>
+  <div class="energy"><i data-icon="bolt"></i>Energy <b id="time"></b></div>
+  <div id="bar"></div>
+  <div class="money"><i data-icon="coin"></i><b id="cash">0</b></div>
+ </div>
+ <button id="forge" class="gold"><i data-icon="anvil"></i>Forge</button>
+ <section class="table">
+  <canvas id="field" aria-label="Hold to drop weapons. Slide to aim. Use arrow keys and space on a keyboard." tabindex="0"></canvas>
+  <i></i><i></i><i></i><i></i>
+ </section>
+ <div id="controls"><button id="sound" aria-label="Toggle sound"><i data-icon="sound"></i></button><button id="pause" aria-label="Pause and help"><i data-icon="pause"></i></button></div>
+ <div class="arms">
+  <button class="weapon"><i data-icon="kunai"></i><div>Kunai<small>Fast · Pierce</small></div></button>
+  <button class="weapon"><i data-icon="star"></i><div>Shuriken<small>Twin blades</small></div></button>
+  <button class="weapon"><i data-icon="bomb"></i><div>Bomb<small>Area blast</small></div></button>
+  <button id="storm"><i data-icon="storm"></i><div>Storm<small id="charge"></small></div></button>
+ </div>
+</main>
+<dialog id="sheet"><div id="content"></div></dialog>
+<div id="notice" role="status" hidden></div>
+</body></html>
