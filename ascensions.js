@@ -2,10 +2,10 @@
 // Every selection and reward is derived from the saved paths themselves.
 const ascensions=(()=>{
  const paths=[
-  {name:'Classic',color:'#ffdc73',controls:'Hold and drag to rain weapons.',gift:'Defeat the Eclipse Dragon to ascend.'},
-  {name:'Rebound',color:'#62ffdf',controls:'Drag anywhere to move the paddle. The launcher sweeps on its own. Catch falling weapons to send them back through the pack at triple power.',gift:'+1 starting heart and +15% damage.'},
-  {name:'Volley',color:'#ffcb54',controls:'Drag to aim, release to fire a fan of weapons. Time and enemies freeze between volleys. Change weapons and use Storm while aiming.',gift:'+5 seconds per run and +25% coins from kills.'},
-  {name:'Watchtower',color:'#fcb5ff',controls:'Choose a weapon and tap a peg in the top six rows. Three towers start the fight. Tap a tower to refit it, or another peg to move the oldest. Bright towers fire twice as fast.',gift:'+25% Storm charge and +30% Storm damage.'}
+  {name:'Classic',color:'#ffdc73',controls:'Hold to drop weapons. Drag to aim and switch weapons at any time.',gift:'Defeat the Eclipse Dragon to ascend.'},
+  {name:'Rebound',color:'#62ffdf',controls:'The launcher fires on its own. Drag the paddle to catch falling weapons and return them for triple damage.',gift:'+1 starting heart and +15% damage.'},
+  {name:'Volley',color:'#ffcb54',controls:'Drag to aim and release to fire a fan of weapons. Time stops between volleys. Switch weapons or use Storm while aiming.',gift:'+5 seconds per run and +25% coins from kills.'},
+  {name:'Watchtower',color:'#fcb5ff',controls:'Arm three pegs to start. Tap a tower to refit it or a free peg to move #1. New and refitted towers fire at 2× speed for 7s.',gift:'+25% Storm charge and +30% Storm damage.'}
  ];
  const end=id=>id?120:780;
  const complete=(book,id)=>book.slots[id]?.cleared>=end(id);

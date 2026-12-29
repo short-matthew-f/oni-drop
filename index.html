@@ -29,7 +29,7 @@
 <main>
  <div class="title" aria-label="Oni Drop" role="img"><canvas id="logo" width="128" height="82"></canvas></div>
  <div class="stats panel">
-  <button class="wave" id="map" aria-label="Campaign map"><span id="region"></span><span>Wave <b id="number">01</b> <span class="arrow">›</span></span><span class="small" id="kills">0 / 7</span></button>
+  <button class="wave" id="map" aria-label="Campaign map"><span id="region"></span><span>Wave <b id="number">01</b></span><span class="arrow"><span id="mapLabel">Map</span> ›</span><span class="small" id="kills">0 / 7</span></button>
   <div id="progress"></div>
   <div class="hp"><span>Gate</span><div id="hearts"></div></div>
   <div class="energy"><i data-icon="bolt"></i>Energy <b id="time"></b></div>
@@ -40,6 +40,7 @@
  <section class="table">
   <canvas id="field" aria-label="Hold to drop weapons. Slide to aim. Use arrow keys and space on a keyboard." tabindex="0"></canvas>
   <i></i><i></i><i></i><i></i>
+  <div id="notice" role="status" hidden></div>
  </section>
  <div id="controls"><button id="sound" aria-label="Toggle sound"><i data-icon="sound"></i></button><button id="pause" aria-label="Pause and help"><i data-icon="pause"></i></button></div>
  <div class="arms">
@@ -49,6 +50,5 @@
   <button id="storm"><i data-icon="storm"></i><div>Storm<small id="charge"></small></div></button>
  </div>
 </main>
-<dialog id="sheet"><div id="content"></div></dialog>
-<div id="notice" role="status" hidden></div>
+<dialog id="sheet" aria-labelledby="sheetTitle"><div id="content"></div></dialog>
 </body></html>

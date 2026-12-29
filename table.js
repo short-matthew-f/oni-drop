@@ -1,8 +1,9 @@
 'use strict';
 const field=document.getElementById('field'),ctx=field.getContext('2d');
 const fx=[],flashes=[],rand=Math.random,ink='#100924';
-let shake=0,glow=0,danger=0;
+let shake=0,glow=0,danger=0,redraw=true;
 function rescale(){
+ redraw=true;
  const rect=field.getBoundingClientRect(),d=Math.min(2.5,devicePixelRatio||1);
  field.width=Math.max(1,Math.round(rect.width*d));field.height=Math.max(1,Math.round(rect.height*d));
  ctx.setTransform(field.width/W,0,0,field.height/H,0,0);
@@ -83,7 +84,10 @@ function addFx(type,x,y,life,a,b,dx=0,dy=0){
 function emit(type,x,y,a,b){
  switch(type){
   case 'revive':puff(x,y,'#ffdf51',25);addFx('win',x,y,1.4,'PHOENIX RISES',null,0,-20);sfx('ascend');break;
-  case 'place':puff(x,y,'#ff96fc',9);break;
+  case 'place':
+   puff(x,y,'#ff96fc',9);
+   if(game.towers.length===3)addFx('txt',x,Math.max(92,y-20),.62,'2×','#7ffff9',0,-24);
+   break;
   case 'catch':
    if(fx.length<60)puff(x,y,'#5effed',6);
    if(a<3||a%10===0)addFx('txt',x,566,.56,'RETURN ×3','#60ffec',0,-38);
@@ -180,7 +184,12 @@ function turret(game,id){
  for(let s=0;s<4;s++)rect(x-19+s*3,y-15-s*2,38-s*6,3,lit?'#ffb4fa':'#856999');
  sprite(icon(wicon[a.k]),x,y,26);
  rect(x-14,y+14,28,4,'#190e28');rect(x-14,y+14,28*a.fuel/7,3,'#71f8ff');
- if(id===0&&game.towers.length===3)label('1',x+14,y-14,13,'#ffdf57')
+ if(lit){
+  rect(x-21,y-19,16,12,ink);label('2×',x-13,y-12,10,'#72ffec',1)
+ }
+ if(id===0&&game.towers.length===3){
+  rect(x+6,y-21,22,18,ink);rect(x+8,y-19,18,14,'#ffcc42');label('#1',x+17,y-11,12,ink,1)
+ }
 }
 function statusStrip(game){
  const h=game.path;
@@ -188,18 +197,30 @@ function statusStrip(game){
  if(h===3){
   rect(0,0,W,43,'#15102b');sprite(sigil(3),25,22,38);
   const n=game.towers.length;
-  label(n<3?'PLACE TOWERS   '+n+' / 3':'TAP TO REFIT   ·   MOVE #1',214,23,17,'#ffc1ff');
+  const hovering=ptr!==null||!matchMedia('(pointer:coarse)').matches;
+  const site=game.site(aim,focusY),occupied=game.towers.some(t=>t.id===site);
+  const cursor=hovering&&site>=0;
+  const task=n<3?'PLACE TOWERS   '+n+' / 3':'TAP TO REFIT   ·   MOVE #1';
+  label(cursor?(occupied?'REFIT':n===3?'MOVE #1':'BUILD')+'   ·   '+weapons[game.p.weapon][0].toUpperCase():task,214,23,17,'#ffc1ff');
   for(let i=0;i<n;i++)turret(game,i);
-  if(n<3)label('Pick a weapon and tap a ring',200,439,16,'#fff5d3');
+  if(cursor){
+   const {x,y}=game.pegs[site];
+   ctx.lineWidth=3;ctx.strokeStyle='#ffeb92';ctx.strokeRect(x-21,y-21,42,42);
+   if(!occupied){ctx.globalAlpha=.86;sprite(icon(wicon[game.p.weapon]),x,y,32);ctx.globalAlpha=1}
+  }
+  if(n<3){
+   rect(43,366,314,24,ink);
+   label('Pick a weapon and tap a ring',200,379,15,'#fff7df')
+  }
  }else if(h===1){
-  label('×'+game.catches,47,627,14,'#88ffe2');
-  sprite(sigil(1),18,626,24)
+  rect(0,613,93,27,ink);sprite(sigil(1),15,626,23);
+  label('×'+game.catches,55,627,16,'#88ffe2')
  }else{
   const ready=game.waiting||game.phase==='ready';
-  rect(112,592,176,33,'#15102bee');
-  sprite(sigil(2),132,608,30);
-  label(ready?'AIM & RELEASE':game.phase==='gap'?'WAVE CLEAR':'FIRING',212,604,14,'#ffde60');
-  rect(152,616,121,4,'#4f3850');rect(152,616,121*(1-game.turn/2),4,'#ffcc58')
+  rect(102,590,196,36,ink);sprite(sigil(2),123,608,32);
+  const hint=ready?'AIM & RELEASE':game.phase==='gap'?'WAVE CLEAR':queued!==false?'SHOT READY':'RELOAD  '+game.turn.toFixed(1)+'s';
+  label(hint,216,604,15,ready?'#ffde60':'#abebff');
+  rect(146,616,140,5,'#4f3850');rect(146,616,140*(1-game.turn/2),5,ready?'#ffcc58':'#69c7fc')
 
  }
 }
@@ -234,12 +255,6 @@ function draw(game,aim,t,dt){
   for(const peg of game.pegs.slice(0,45))if(game.towers.length<3){
    ctx.strokeStyle='#fd9bff91';ctx.lineWidth=1.8;
    ctx.beginPath();ctx.arc(peg.x,peg.y,16,0,Math.PI*2);ctx.stroke()
-  }
-  const cursor=game.site(aim,focusY);
-  if(cursor>=0&&(ptr!==null||!matchMedia('(pointer:coarse)').matches)){
-   const {x,y}=game.pegs[cursor];
-   ctx.lineWidth=3;ctx.strokeStyle='#fff';
-   ctx.strokeRect(x-20,y-20,40,40)
   }
  }
  // Never hide a mask behind a late-game volley. Use a shorter trail
@@ -288,19 +303,26 @@ function draw(game,aim,t,dt){
  statusStrip(game);
  if(game.path===1)paddle(aim);
  if(game.phase==='ready'&&game.path!==3){
-  const y=333+Math.sin(t*3)*2;
-  rect(70,y-17,260,34,ink);rect(76,y-21,248,42,ink);rect(79,y-18,242,36,'#302042');
+  const y=304+Math.sin(t*3)*2;
+  rect(53,y-23,294,46,ink);rect(59,y-27,282,54,ink);
+  rect(58,y-20,284,40,'#713644');rect(62,y-23,276,46,'#ffb84c');
+  rect(63,y-18,274,36,'#271839');rect(67,y-21,266,42,'#271839');
+  rect(126,y-23,148,2,'#fff5a1');
   for(const sign of [-1,1]){
-   const x=200+sign*115;
-   for(let j=-2;j<=2;j++)rect(x+Math.abs(j)*sign*3-2,y+j*3-1,5,3,'#ffad38')
+   const x=200+sign*(123+Math.sin(t*4)*3);
+   for(let j=-2;j<=2;j++)rect(x+Math.abs(j)*sign*3-2,y+j*3-1,5,3,'#ffb847')
   }
-  label(['HOLD & DRAG TO DROP','DRAG TO CATCH','DRAG & RELEASE'][game.path],200,y+1,17,'#fff5cc',2);
-  if(game.path&&game.wave<=5)label(game.path===1?'Return shots for triple damage':'Time stops between volleys',200,367,15,ascensions.paths[game.path].color);
+  label(['HOLD & DRAG TO DROP','DRAG TO CATCH','DRAG & RELEASE'][game.path],200,y+1,18,'#fff5cc',2);
+  if(game.wave<=5){
+   const tip=['Stop the masks at the red gate','Catch a shot to return it at 3× power','Time stops between volleys'][game.path];
+   rect(46,334,308,26,'#100924ea');
+   label(tip,200,348,15,ascensions.paths[game.path].color)
+  }
   if(game.wave>5){
    const boss=game.wave%5===0,pin=road.realms[game.pin];
-   label(boss?road.region(game.wave,game.p).boss.toUpperCase():pin.pin.toUpperCase()+' PEG',200,366,16,boss?'#ffdf79':'#7fffe1');
+   label(boss?road.region(game.wave,game.p).boss.toUpperCase():pin.pin.toUpperCase()+' PEG',200,350,16,boss?'#ffdf79':'#7fffe1');
    const hint=boss?'Storm strips the blue ward':pin.desc;
-   label(hint,200,385,Math.min(14,640/hint.length),'#fff')
+   label(hint,200,370,Math.min(14,640/hint.length),'#fff')
   }
  }
  if(game.phase==='live'&&game.rows){
