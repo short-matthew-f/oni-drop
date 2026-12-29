@@ -177,3 +177,20 @@ select{background:#2b254c;color:white;font:1em Russo;border-radius:4px;padding:.
 @media(min-aspect-ratio:1/1) and (max-height:570px){
  #map{min-height:2.1em;font-size:.96em}
 }
+/* Ascensions */
+.hallLink{display:flex;align-items:center;gap:.75em;color:#ffdf86;padding:.27em;background:linear-gradient(135deg,#463050,#241e46);border-color:#b78b76}
+.sigil{width:40px;aspect-ratio:1}
+.victory .sigil{width:86px}
+.seals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.seal{padding:.65em .12em;display:flex;flex-direction:column;font:clamp(11px,3.1vw,14px) Barlow;letter-spacing:-.02em;box-shadow:0 0 0 2px var(--ink),inset 0 -4px 0 #09042252;gap:3px}
+.seal .sigil{width:min(100%,46px)}
+.seal.on{border-color:#ffdf72;background:linear-gradient(#724c40,#3a2549);color:#ffeb99}
+.pathInfo{padding:.9em;border:1px solid #625074;background:linear-gradient(135deg,#15132d,#17122d);border-radius:8px}
+.pathInfo h2{color:var(--tint);margin:0}
+#content .pathInfo h2 small{font-size:.73em}
+.pathInfo p{margin-top:.44em}
+.pathInfo>div{color:var(--tint);border-top:1px solid #554663;margin-top:.65em;padding-top:.5em}
+.gifts{display:grid;gap:.45em}
+.gifts b{color:#fff0bb}
+body[data-path="1"] .table{outline:2px solid #74ffee}
+body[data-path="3"] .table{outline:2px solid #f4a3ff}

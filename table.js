@@ -82,6 +82,12 @@ function addFx(type,x,y,life,a,b,dx=0,dy=0){
 }
 function emit(type,x,y,a,b){
  switch(type){
+  case 'revive':puff(x,y,'#ffdf51',25);addFx('win',x,y,1.4,'PHOENIX RISES',null,0,-20);sfx('ascend');break;
+  case 'place':puff(x,y,'#ff96fc',9);break;
+  case 'catch':
+   if(fx.length<60)puff(x,y,'#5effed',6);
+   if(a<3||a%10===0)addFx('txt',x,566,.56,'RETURN ×3','#60ffec',0,-38);
+   break;
   case 'peg':
    flashes[b]=1;
    if(a&&game.bullets.length<42)puff(x,y,beadColors[a],4);
@@ -102,7 +108,7 @@ function emit(type,x,y,a,b){
    addFx('win',x,y,.93,b?'GATE '+a+' CLEAR':'WAVE '+a+' CLEAR',null,0,-18);
    addFx('txt',x,y+27,.93,'+'+((b?3:1)+(game.buff.rebate?1:0))+'s ENERGY','#7ffaff',0,-18);
    break;
-  case 'wave':addFx('win',x,y,.83,a%5===0?road.region(a).boss.toUpperCase():'WAVE '+a,null,0,-22);break
+  case 'wave':addFx('win',x,y,.83,a%5===0?road.region(a,game.p).boss.toUpperCase():'WAVE '+a,null,0,-22);break
  }
  sfx(type,a)
 }
@@ -132,8 +138,9 @@ function drawFx(dt){
 }
 function guide(game,aim){
  const k=game.p.weapon;
- for(const vx of k===1?[-80,80]:[0]){
-  const s={x:aim,y:41,r:[7,8+game.level('wide')*.85,11][k],vx,vy:k===1?165:160};
+ const fan=game.path===2?[[-11,-166],[11,166]]:[[0,0]];
+ for(const [shift,v] of fan)for(const vx of k===1?[v-80,v+80]:[v]){
+  const s={x:clamp(aim+shift,13,387),y:41,r:[7,8+game.level('wide')*.85,11][k],vx,vy:k===1?165:160};
   let d=0;
   for(let i=0;i<175&&s.y<297;i++){
    fly(s,game.pegs,STEP);
@@ -142,6 +149,59 @@ function guide(game,aim){
   }
  }
  ctx.globalAlpha=1
+}
+function launcher(game,aim){
+ guide(game,aim);
+ const w=game.p.weapon;
+ sprite(lights[w===2?1:w===1?2:0],aim,29,79);
+ rect(aim-19,7,38,31,ink);rect(aim-16,3,32,40,ink);
+ rect(aim-17,8,34,29,'#ffab37');rect(aim-14,5,28,36,'#ffe87d');
+ rect(aim-14,10,28,25,'#3a2842');rect(aim-12,7,24,31,'#3a2842');
+ sprite(icon(wicon[w]),aim,25,32);
+ for(const u of [-1,1])for(let i=0;i<3;i++)rect(aim+u*(22+i*3)-1,15+i*3,3,15-i*6,'#ffd96a');
+ for(let j=0;j<4;j++)rect(aim-7+2*j,46+2*j,14-4*j,2,'#ffd557');
+}
+function paddle(aim){
+ const x=Math.round(clamp(aim,52,W-52));
+ rect(x-52,595,104,17,ink);rect(x-49,592,98,22,ink);
+ rect(x-48,596,96,13,'#136b95');rect(x-50,595,100,4,'#91fff4');
+ rect(x-46,600,92,4,'#25e6dc');
+ for(const u of [-1,1]){
+  rect(x+u*42-5,593,10,18,ink);rect(x+u*42-3,595,6,13,'#ffaf2d');
+  for(let j=0;j<3;j++)rect(x+u*(19+j*4)-2,598+j*2,4,3,'#fffcc1')
+ }
+ sprite(icon('pin'),x,602,21)
+}
+function turret(game,id){
+ const a=game.towers[id],{x,y}=game.pegs[a.id],lit=a.fuel>0;
+ if(lit)sprite(lights[2],x,y,62);
+ rect(x-18,y-17,36,34,ink);rect(x-15,y-20,30,40,ink);
+ rect(x-16,y-15,32,31,lit?'#cb65f6':'#635076');rect(x-14,y-13,28,27,'#261636');
+ for(let s=0;s<4;s++)rect(x-19+s*3,y-15-s*2,38-s*6,3,lit?'#ffb4fa':'#856999');
+ sprite(icon(wicon[a.k]),x,y,26);
+ rect(x-14,y+14,28,4,'#190e28');rect(x-14,y+14,28*a.fuel/7,3,'#71f8ff');
+ if(id===0&&game.towers.length===3)label('1',x+14,y-14,13,'#ffdf57')
+}
+function statusStrip(game){
+ const h=game.path;
+ if(!h)return;
+ if(h===3){
+  rect(0,0,W,43,'#15102b');sprite(sigil(3),25,22,38);
+  const n=game.towers.length;
+  label(n<3?'PLACE TOWERS   '+n+' / 3':'TAP TO REFIT   ·   MOVE #1',214,23,17,'#ffc1ff');
+  for(let i=0;i<n;i++)turret(game,i);
+  if(n<3)label('Pick a weapon and tap a ring',200,439,16,'#fff5d3');
+ }else if(h===1){
+  label('×'+game.catches,47,627,14,'#88ffe2');
+  sprite(sigil(1),18,626,24)
+ }else{
+  const ready=game.waiting||game.phase==='ready';
+  rect(112,592,176,33,'#15102bee');
+  sprite(sigil(2),132,608,30);
+  label(ready?'AIM & RELEASE':game.phase==='gap'?'WAVE CLEAR':'FIRING',212,604,14,'#ffde60');
+  rect(152,616,121,4,'#4f3850');rect(152,616,121*(1-game.turn/2),4,'#ffcc58')
+
+ }
 }
 function draw(game,aim,t,dt){
  ctx.clearRect(0,0,W,H);ctx.save();
@@ -168,22 +228,27 @@ function draw(game,aim,t,dt){
   pearl(x,y,k,flash);
   if(flash)flashes[i]=Math.max(0,flash-dt*5)
  });
- guide(game,aim);
- const w=game.p.weapon;
- sprite(lights[w===2?1:w===1?2:0],aim,29,79);
- rect(aim-19,7,38,31,ink);rect(aim-16,3,32,40,ink);
- rect(aim-17,8,34,29,'#ffab37');rect(aim-14,5,28,36,'#ffe87d');
- rect(aim-14,10,28,25,'#3a2842');rect(aim-12,7,24,31,'#3a2842');
- sprite(icon(wicon[w]),aim,25,32);
- for(const u of [-1,1])for(let i=0;i<3;i++)rect(aim+u*(22+i*3)-1,15+i*3,3,15-i*6,'#ffd96a');
- for(let j=0;j<4;j++)rect(aim-7+2*j,46+2*j,14-4*j,2,'#ffd557');
+ if(game.path!==3)launcher(game,game.path===1?game.barrel:aim);
+ if(game.path===3){
+  for(let x=1;x<W;x+=11)rect(x,382,7,2,'#f697fa');
+  for(const peg of game.pegs.slice(0,45))if(game.towers.length<3){
+   ctx.strokeStyle='#fd9bff91';ctx.lineWidth=1.8;
+   ctx.beginPath();ctx.arc(peg.x,peg.y,16,0,Math.PI*2);ctx.stroke()
+  }
+  const cursor=game.site(aim,focusY);
+  if(cursor>=0&&(ptr!==null||!matchMedia('(pointer:coarse)').matches)){
+   const {x,y}=game.pegs[cursor];
+   ctx.lineWidth=3;ctx.strokeStyle='#fff';
+   ctx.strokeRect(x-20,y-20,40,40)
+  }
+ }
  // Never hide a mask behind a late-game volley. Use a shorter trail
  // and draw the weapons at their collision diameter on crowded boards.
  const density=clamp((game.bullets.length-20)/65,0,1);
  const trailSize=Math.round(7-5*density);
  for(const s of game.bullets){
-  const color=s.rune?'#64ffe0':s.power>1?'#ffcd53':weapons[s.k][4];
-  if(dt){
+  const color=s.returned||s.rune?'#64ffe0':s.power>1?'#ffcd53':weapons[s.k][4];
+  if(dt&&!game.waiting){
    s.trail.push([s.x,s.y]);
    if(s.trail.length>trailSize)s.trail.splice(0,s.trail.length-trailSize)
   }
@@ -193,6 +258,8 @@ function draw(game,aim,t,dt){
   }
   ctx.globalAlpha=1-density*.8;
   sprite(lights[s.power>1||s.k===2?1:s.k===1?2:0],s.x,s.y,s.r*5);
+  if(s.returned){rect(s.x-2,s.y,4,29,'#82fff5');disc(s.x,s.y,s.r+4,'#7cfffbb2')}
+  if(s.spent){disc(s.x,s.y,8,'#02182c');disc(s.x,s.y,6,'#54ebe3');disc(s.x-2,s.y-2,2,'#efffff');ctx.globalAlpha=1;continue}
   ctx.globalAlpha=1-.22*density;
   ctx.save();ctx.translate(s.x,s.y);ctx.rotate(s.k===0?-Math.atan2(s.vx,s.vy):s.spin);
   sprite(icon(wicon[s.k]),0,0,s.r*(2.5-.6*density)+5*(1-density));ctx.restore()
@@ -218,17 +285,20 @@ function draw(game,aim,t,dt){
   rect(x-l/2,by,l*e.hp/e.max,bh,'#ff405d');rect(x-l/2,by,l*e.hp/e.max,1,'#ff97a2');
   if(e.stages!==undefined)for(const a of [-1,1])rect(x+a*l/6-1,by,2,bh,ink)
  }
- if(game.phase==='ready'){
+ statusStrip(game);
+ if(game.path===1)paddle(aim);
+ if(game.phase==='ready'&&game.path!==3){
   const y=333+Math.sin(t*3)*2;
   rect(70,y-17,260,34,ink);rect(76,y-21,248,42,ink);rect(79,y-18,242,36,'#302042');
   for(const sign of [-1,1]){
    const x=200+sign*115;
    for(let j=-2;j<=2;j++)rect(x+Math.abs(j)*sign*3-2,y+j*3-1,5,3,'#ffad38')
   }
-  label('HOLD & DRAG TO DROP',200,y+1,17,'#fff5cc',2);
+  label(['HOLD & DRAG TO DROP','DRAG TO CATCH','DRAG & RELEASE'][game.path],200,y+1,17,'#fff5cc',2);
+  if(game.path&&game.wave<=5)label(game.path===1?'Return shots for triple damage':'Time stops between volleys',200,367,15,ascensions.paths[game.path].color);
   if(game.wave>5){
    const boss=game.wave%5===0,pin=road.realms[game.pin];
-   label(boss?road.region(game.wave).boss.toUpperCase():pin.pin.toUpperCase()+' PEG',200,366,16,boss?'#ffdf79':'#7fffe1');
+   label(boss?road.region(game.wave,game.p).boss.toUpperCase():pin.pin.toUpperCase()+' PEG',200,366,16,boss?'#ffdf79':'#7fffe1');
    const hint=boss?'Storm strips the blue ward':pin.desc;
    label(hint,200,385,Math.min(14,640/hint.length),'#fff')
   }

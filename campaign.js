@@ -15,10 +15,12 @@ const journey = (() => {
   ['Last Eclipse','Eclipse Dragon','Eclipse','split','A charged shot splits into three.','The dragon dives, summons foxes and surges at half health.',[3,2,5,4,1,2]]
  ].map(([name,boss,pin,icon,desc,hint,mix],id)=>({id,name,boss,pin,icon,desc,hint,mix}));
  const span=65,finish=span*realms.length;
- const land=w=>Math.floor((w-1)/span)%realms.length;
- const region=w=>realms[land(w)];
- const title=w=>w>finish?'Endless':region(w).name;
- const pinOf=(w,p)=>p.pin>=0&&p.pin<realms.length&&(p.pin+1)*span<=p.cleared?p.pin:land(w);
+ const spanOf=p=>p?.path?10:span;
+ const endOf=p=>spanOf(p)*realms.length;
+ const land=(w,p)=>Math.floor((w-1)/spanOf(p))%realms.length;
+ const region=(w,p)=>realms[land(w,p)];
+ const title=(w,p)=>w>endOf(p)?'Endless':region(w,p).name;
+ const pinOf=(w,p)=>p.pin>=0&&p.pin<realms.length&&(p.pin+1)*spanOf(p)<=p.cleared?p.pin:land(w,p);
  // Difficulty is a function of the wave alone. A forge purchase always buys
  // the same advantage whether the player reached this fight early or late.
  function scale(w){
@@ -32,8 +34,8 @@ const journey = (() => {
  }
  // A column, fork, crossing pair, spiral, fan, chevron, sweep, or flanking rush.
  // Columns are splayed within each pack to leave lanes under the pegs.
- function formation(w,row){
-  const id=land(w),g=region(w),boss=w%5===0;
+ function formation(w,row,p){
+  const id=land(w,p),g=region(w,p),boss=w%5===0;
   const pattern=(Math.floor((w-1)/5)*3+(w-1)%5+id)%8;
   const width=boss?2+(w>90?1:0):Math.min(6,2+((row+w)%3)+(w>24?1:0)+(w>240?1:0));
   const pack=[];
@@ -58,6 +60,6 @@ const journey = (() => {
   }
   return pack
  }
- return {realms,span,finish,land,region,title,pinOf,scale,formation}
+ return {realms,span,finish,spanOf,endOf,land,region,title,pinOf,scale,formation}
 })();
 if(typeof module!=='undefined')module.exports=journey;

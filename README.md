@@ -12,6 +12,20 @@ Hold anywhere on the table to fire. Slide left and right to aim. The masks climb
 
 Progress is local to this browser. Install from your phone's share menu for fullscreen play. After the first successful download the game can run offline. Updates are downloaded in the background and wait for a break in play.
 
+## Ascensions
+
+Tap the wave counter, then **Ascensions**. Between runs you can try a single practice wave, including the path's bonus. Practice never spends campaign coins or unlocks anything.
+
+Defeat the Eclipse Dragon on Classic wave 780 to choose a path. Each ascension starts with an empty Forge and wallet on wave 1 and grants a permanent bonus to every path, including Classic. Finish its 120 waves to unlock the next choice. Each path has its own upgrades, realm pegs, checkpoint and Endless record. Switch freely between unlocked paths outside combat.
+
+| Path | How to play | Shared bonus |
+|---|---|---|
+| Rebound | Drag anywhere to move the paddle. Catch falling weapons and spent blue shots to return them at triple power, recover a little energy and charge Storm. | +1 starting heart and +15% damage |
+| Volley | Aim and release a fan. Enemies and the clock freeze between shots. Switch weapons or use Storm while planning. | +5 seconds per run and +25% kill coins |
+| Watchtower | Choose a weapon and tap a peg above the pink line. Three towers start the battle. Tap to refit and recharge a tower, or tap another peg to replace the oldest, marked 1. Towers fire twice as fast for seven seconds after placement. | +25% Storm charge and +30% Storm damage |
+
+On a keyboard use the arrows and Space to position a tower, release Space to fire a volley, or press Space and move with the arrows to catch shots. Finish all three ascensions to earn Phoenix. Once per run when the gate falls it refills hearts, charges Storm and knocks back an escaping boss.
+
 ## Run locally
 
 Run `node test.mjs`, `node update-test.mjs`, then `node build.mjs`. Serve the resulting folder with `python3 -m http.server --directory _site 8080`. No external runtime dependencies. GitHub Pages builds from main.
@@ -31,6 +45,10 @@ The target is 3–4 hours from a new save to the first dragon clear. The in-game
 Run `node pace.mjs casual --budget=human --seed=42`. Replace `casual` with `aim`, `bomb`, `mix`, or `sweep` for the other paths. The simulation uses normal fixed-step physics, earned coins, the Forge suggestion and the regular retry point. It budgets 5 seconds per charm, 5 per loss or 9 per realm clear, 4 per shop visit and 3 per purchase. Use `--budget=fast` to compare faster taps. A sixth run with independently chosen damage upgrades and carried Spark pegs (`bomb --seed=5 --pin=3 --shop=power --budget=human`) estimated 3h 28m. Real play will vary.
 
 ## Playtest notes
+
+* v3 ascensions, release `2df0e53749185363`. Run `node ascend-pace.mjs 1 42 normal` for Rebound, 2 for Volley or 3 for Watchtower. Simulating each as the first path took 22, 28 and 26 combat minutes respectively. With the first charm, no manual Storm and no tower refits (`casual`), the same paths took 33, 34 and 46 combat minutes. These are optional after the original campaign. Planning, setup, wave transitions and shopping are extra.
+* Tests covered all six unlock orders. An early Phoenix revival let an escaped boss count as defeated. The regression check requires the boss to remain alive at its previous health. Rounding each Volley independently also hid several Quick Hands ranks, so each weapon carries fractional shots forward.
+* In phone-sized Chromium, a second tab could erase a new path when the old tab closed. The single-path save now imports into a separate multi-path slot and stale tabs stop writing. Verified the two-tab case, offline reload, legacy wallet and upgrades, saving deployed towers, and trial isolation. Physical iOS testing remains open.
 
 * v2 campaign, release `752f0f899b879ccb`. The previous checkpoint shortcut left an aiming player at wave 21 with 63 consecutive runs without a new clear. We changed the health curve, retained boss damage and moved the default retry to the first uncleared wave. A 960-wave trial ran over four hours for a casual sweep, so we kept 65 waves per realm. The five seed 42 paths in the table had at most one consecutive run without progress.
 * An earned save with over 100 weapons on screen obscured enemies on a 390×844 emulated phone. We moved enemies in front of shots and shortened trails during volleys. The touch test cleared the final battle and reloaded in Endless at wave 781. Browser checks also covered realm rewards, switching pegs, replay selection and a return to the furthest wave. The campaign simulations do not measure human attention or time away from the game.

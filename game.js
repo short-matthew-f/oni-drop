@@ -1,22 +1,48 @@
 'use strict';
 const $=id=>document.getElementById(id),sheet=$('sheet'),content=$('content');
-const key='oni-drop.v1';
-let p=fresh();
+const key='oni-drop.paths.v3',legacyKey='oni-drop.v1';
+let book,lastRaw=null,stale=false,unreadable=false;
 try{
- const savedRun=JSON.parse(localStorage.getItem(key));
- if(savedRun)p=restoreProfile(savedRun)
-}catch{}
+ lastRaw=localStorage.getItem(key);
+ book=ascensions.load(JSON.parse(lastRaw??localStorage.getItem(legacyKey)),restoreProfile)
+}catch{unreadable=true;book=ascensions.load(null,restoreProfile)}
+let p=book.slots[book.current];
 let game=new Run(p,emit,p.active),mode='',aim=p.active?.aim??208,ptr=null,queued=false,space=false,dir=0;
+let focusY=205;
 let last=0,acc=0,elapsed=0,autosave=0,selected=0,noticeTimer,audioCtx,saved=true;
 const buttons=[...document.querySelectorAll('.weapon')];
 const active=()=>!['ready','over'].includes(game.phase);
+// Older clients can still write their single path on pagehide. Keep
+// their import untouched, and never overwrite a more recent tab's progress.
+function changedElsewhere(){
+ if(stale)return;
+ stale=true;saved=false;
+ queueMicrotask(()=>{
+  release();mode='stale';
+  content.innerHTML='<h1>Newer save found</h1><p>Oni Drop was played in another tab. Reload to continue from its save.</p>'+action('reload','Load latest save','gold');
+  if(!sheet.open)sheet.showModal()
+ })
+}
+addEventListener('storage',e=>{if(e.key===key&&e.newValue!==lastRaw)changedElsewhere()});
+function persist(next){
+ if(stale||unreadable)return false;
+ try{
+  if(localStorage.getItem(key)!==lastRaw){changedElsewhere();return false}
+  const raw=JSON.stringify(next);
+  if(raw!==lastRaw)localStorage.setItem(key,raw);
+  lastRaw=raw;saved=true;return true
+ }catch{return false}
+}
 function save(){
+ if(p.trial)return true;
+ ascensions.sync(book);
  p.active=active()?{...game.save(),aim}:null;
- try{localStorage.setItem(key,JSON.stringify(p));saved=true;return true}
- catch{if(saved)notice('Storage unavailable · Keep this tab open');saved=false;return false}
+ if(persist(book))return true;
+ if(saved)notice('Storage unavailable · Keep this tab open');
+ saved=false;return false
 }
 window.saveGame=save;
-window.canReload=()=>saved&&ptr===null&&!space&&(!mode&&!active()||['pause','over'].includes(mode));
+window.canReload=()=>saved&&!p.trial&&!stale&&ptr===null&&!space&&(!mode&&!active()||['pause','over'].includes(mode));
 function notice(txt){
  $('notice').textContent=txt;$('notice').hidden=false;
  clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('notice').hidden=true,1650)
@@ -48,6 +74,9 @@ function sfx(type,a=0){
   case 'boom':case 'storm':tone(136,34,.42,.104,'triangle');tone(362,40,.23,.032,'sawtooth');break;
   case 'leak':case 'over':tone(235,55,.5,.067,'triangle');break;
   case 'win':case 'buy':tone(700,705,.16);tone(1090,1130,.25,.044,'sine',.088);break;
+  case 'ascend':tone(355,700,.35);tone(690,1380,.45,.06,'triangle',.12);break;
+  case 'catch':tone(340,1030,.19,.045,'triangle');break;
+  case 'place':tone(540,420,.14,.038,'square');break;
   case 'tap':tone(580,850,.07,.038,'triangle');break
  }
 }
@@ -64,7 +93,7 @@ function fill(id,n){
 }
 function hud(){
  const g=game;
- setText('region',road.title(g.wave));setText('number',String(g.wave).padStart(2,'0'));setText('kills',g.killed+' / '+g.total);
+ setText('region',p.trial?'Trial · '+ascensions.paths[p.path].name:road.title(g.wave,p));setText('number',String(g.wave).padStart(2,'0'));setText('kills',g.killed+' / '+g.total);
  setText('time',Math.ceil(g.time)+'s');setText('cash',fmt(p.coins));
  fill('progress',100*g.killed/g.total);fill('bar',100*g.time/g.maxTime);fill('storm',g.charge);
  document.querySelector('main').classList.toggle('low',g.time<=5);
@@ -77,6 +106,9 @@ function hud(){
  $('storm').classList.toggle('ready',g.charge>=100);setText('charge',g.charge>=100?'Ready!':Math.floor(g.charge)+'%')
 }
 function refresh(){
+ document.body.dataset.path=p.path;
+ field.setAttribute('aria-label',ascensions.paths[p.path].controls);
+ $('forge').lastChild.textContent=p.trial?'Exit':'Forge';
  buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===p.weapon)));
  $('sound').firstChild.replaceChildren(picture(p.sound?'sound':'mute'));hud()
 }
@@ -87,23 +119,51 @@ function chooseWeapon(i){
 function release(){ptr=null;queued=space=false;dir=0}
 function aimAt(e){
  const r=field.getBoundingClientRect();
- aim=clamp((e.clientX-r.left)*W/r.width,17,383)
+ aim=clamp((e.clientX-r.left)*W/r.width,17,383);
+ focusY=clamp((e.clientY-r.top)*H/r.height,0,H)
 }
 function begin(){if(game.phase==='ready'){game.play();save()}}
+function deploy(){
+ if(game.phase==='gap')return;
+ if(game.site(aim,focusY)<0){notice('Tap a peg above the pink line');return}
+ begin();
+ game.place(aim,focusY);save()
+}
+function fireVolley(){
+ if(game.phase==='live'&&!game.waiting){notice('Release when the gold fan is ready');return}
+ begin();
+ if(game.launch(aim))save()
+}
 field.addEventListener('pointerdown',e=>{
  if(mode||ptr!==null||e.button!==0)return;
  e.preventDefault();unlockAudio();field.setPointerCapture(e.pointerId);ptr=e.pointerId;
- aimAt(e);begin();queued=true
+ aimAt(e);
+ if(p.path===3||p.path===2)return;
+ begin();queued=!p.path
 });
-field.addEventListener('pointermove',e=>{if(!mode&&(ptr===e.pointerId||ptr===null&&e.pointerType==='mouse'))aimAt(e)});
-for(const name of ['pointerup','pointercancel','lostpointercapture'])field.addEventListener(name,e=>{if(ptr===e.pointerId)ptr=null});
+field.addEventListener('pointermove',e=>{if(!mode&&(ptr===e.pointerId||ptr===null&&e.pointerType==='mouse'&&p.path!==1))aimAt(e)});
+field.addEventListener('pointerup',e=>{
+ if(e.pointerId!==ptr)return;
+ aimAt(e);ptr=null;
+ if(mode)return;
+ if(p.path===2)fireVolley();
+ if(p.path===3)deploy()
+});
+for(const name of ['pointercancel','lostpointercapture'])field.addEventListener(name,e=>{if(ptr===e.pointerId)ptr=null});
 field.oncontextmenu=e=>e.preventDefault();
 window.addEventListener('keydown',e=>{
  if(mode)return;
  if(['Space','ArrowLeft','ArrowRight','KeyA','KeyD'].includes(e.code))e.preventDefault();
  if(e.repeat)return;
  unlockAudio();
- if(e.code==='Space'){space=queued=true;begin()}
+ if(p.path===3&&['ArrowUp','ArrowDown'].includes(e.code)){
+  e.preventDefault();focusY=clamp(focusY+(e.code==='ArrowDown'?51:-51),103,358)
+ }
+ if(e.code==='Space'){
+  if(p.path===3)deploy();
+  else if(p.path===2)space=true;
+  else{space=true;queued=!p.path;begin()}
+ }
  if(['ArrowLeft','KeyA'].includes(e.code))dir=-1;
  if(['ArrowRight','KeyD'].includes(e.code))dir=1;
  if(['KeyP','Escape'].includes(e.code))pause();
@@ -112,7 +172,10 @@ window.addEventListener('keydown',e=>{
  if(['1','2','3'].includes(e.key))chooseWeapon(Number(e.key)-1)
 });
 window.addEventListener('keyup',e=>{
- if(e.code==='Space')space=false;
+ if(e.code==='Space'){
+  if(space&&!mode&&p.path===2)fireVolley();
+  space=false
+ }
  if(['KeyA','KeyD','ArrowLeft','ArrowRight'].includes(e.code))dir=0
 });
 function strike(){
@@ -130,12 +193,13 @@ function hide(){
  mode='';sheet.close();content.replaceChildren();last=0;refresh();save()
 }
 function retry(){
- game=new Run(p,emit);fx.length=flashes.length=0;shake=glow=danger=0;aim=208;
+ release();focusY=205;acc=0;game=new Run(p,emit);fx.length=flashes.length=0;shake=glow=danger=0;aim=208;
  hide()
 }
 function show(name,body){
  mode=name;release();$('notice').hidden=true;save();
  content.innerHTML=body;images(content);
+ for(const c of content.querySelectorAll('[data-sigil]'))c.getContext('2d').drawImage(sigil(+c.dataset.sigil),0,0,36,36);
  for(const c of content.querySelectorAll('[data-king]'))c.getContext('2d').drawImage(crown(+c.dataset.king),0,0);
  if(!sheet.open)sheet.showModal();
  if(name==='pause')content.querySelector('.gold').focus({preventScroll:true});
@@ -148,23 +212,87 @@ const header=(txt,extra='',close=true)=>'<div class="row"><h1>'+txt+'</h1>'+extr
 function keeper(id,size=44){
  return '<canvas aria-hidden="true" width="40" height="40" style="width:'+size+'px" data-king="'+id+'"></canvas>'
 }
+const emblem=id=>'<canvas class="sigil" width="36" height="36" aria-hidden="true" data-sigil="'+id+'"></canvas>';
+let beforeHall='',inspected=1;
+const hallButton=()=>action('hall',emblem(4)+'Ascensions','hallLink');
+function hall(id){
+ if(!['hall','confirm'].includes(mode))beforeHall=mode;
+ const pending=ascensions.pending(book);
+ inspected=id??pending??[1,2,3].find(i=>!book.slots[i])??p.path;
+ const entry=ascensions.paths[inspected],slot=book.slots[inspected],earned=book.slots.filter(Boolean).length-1;
+ const chooser=ascensions.paths.map((a,i)=>action('view-'+i,emblem(i)+a.name,'seal'+(i===inspected?' on':''))).join('');
+ const available=ascensions.canStart(book,inspected);
+ let goal='';
+ if(active())goal='Finish this run or bank your coins in the Forge to change paths.';
+ else if(slot)goal=slot===p?'You are on this path.':('Saved at wave '+slot.start+' · '+fmt(slot.coins)+' coins.');
+ else if(!available)goal=pending?'Defeat the dragon in '+ascensions.paths[pending].name+' to ascend again.':'Beat Classic wave '+FINISH+' to unlock your first ascension.';
+ else goal='Ready to ascend. Clear 120 waves on this path to earn the next ascension.';
+ const unlocked=ascensions.paths.slice(1).filter((a,i)=>book.slots[i+1]);
+ const gifts=unlocked.map(a=>'<small><b>'+a.name+'</b> · '+a.gift+'</small>').join('');
+ let links='';
+ if(!active()){
+  if(slot)links=action(slot===p?'return':'switch',slot===p?'Return to game':'Switch to '+entry.name,'gold');
+  else links=(available?action('review','Ascend · '+entry.name,'gold'):'')+action('trial','Try one wave',available?'':'gold');
+ }
+ show('hall',header('Ascensions',earned+' / 3')+
+  '<div class="seals">'+chooser+'</div>'+
+  '<div class="pathInfo" style="--tint:'+entry.color+'"><h2>'+entry.name+'<small>'+(slot?Math.min(slot.cleared,ascensions.end(inspected))+' / ':'')+ascensions.end(inspected)+' waves</small></h2>'+
+  '<p>'+entry.controls+'</p>'+(inspected?'<div>'+(slot?'Permanent · ':'On ascension · ')+entry.gift+'</div>':'')+'</div>'+
+  '<small>'+goal+'</small>'+links+
+  '<div class="gifts">'+(gifts?'<b>Permanent bonuses on all paths</b>'+gifts:'')+
+  '<small>'+(p.boons&16?'Phoenix · Restore all hearts and fill Storm once per run when the gate breaks.':'Complete all three paths for a Phoenix revival once per run.')+'</small></div>')
+}
+function confirmPath(){
+ const a=ascensions.paths[inspected];
+ show('confirm',header('Ascend?')+
+  '<div class="victory">'+emblem(inspected)+'<h2>'+a.name+'</h2></div>'+
+  '<p>Begin at wave 1 with zero coins and a fresh Forge. Your other paths keep their waves, coins, upgrades and Endless records.</p>'+
+  '<p>All paths permanently gain '+a.gift+'</p>'+
+  '<small>You can switch back between runs. Finish this path before choosing another new one.</small>'+
+  action('cancel','Go back')+action('ascend','Begin '+a.name,'gold'))
+}
+function switchPath(confirm){
+ if(active()||p.trial)return;
+ const next=ascensions.load(JSON.parse(JSON.stringify(book)),restoreProfile);
+ if(!ascensions.select(next,inspected,fresh,confirm))return;
+ if(!persist(next)){show('confirm',header('Save unavailable')+'<p>Your path is unchanged. Free some browser storage before switching.</p>'+action('cancel','Go back'));return}
+ book=next;p=book.slots[book.current];retry();sfx('ascend')
+}
+function trial(){
+ if(active()||inspected<1)return;
+ p={...fresh(inspected),trial:true,boons:p.boons|1<<inspected,sound:p.sound,motion:p.motion};
+ retry()
+}
+function endTrial(){
+ if(!p.trial)return;
+ const id=p.path;
+ p=book.slots[book.current];retry();hall(id)
+}
+function leaveHall(){
+ if(beforeHall==='pause'){pause();return}
+ if(beforeHall==='over'){results();return}
+ if(beforeHall==='atlas'){mode='atlas';atlas(viewRealm);return}
+ if(beforeHall==='forge'){forge();return}
+ hide()
+}
 const duration=sec=>Math.floor(sec/3600)+'h '+Math.floor(sec/60)%60+'m';
 const pinText=id=>'<div class="legend pininfo">'+pic(road.realms[id].icon)+'<div><b>'+road.realms[id].pin+' peg</b><small>'+road.realms[id].desc+'</small></div></div>';
 let fromMap='',viewRealm=0;
 function atlas(id){
+ if(p.trial){pause();return}
  if(mode!=='atlas'){
   fromMap=mode;
-  viewRealm=active()?game.realm:road.land(p.start)
+  viewRealm=active()?game.realm:road.land(p.start,p)
  }
  if(id!==undefined)viewRealm=id;
- const a=road.realms[viewRealm],start=a.id*road.span+1,end=start+road.span-1;
+ const a=road.realms[viewRealm],start=a.id*game.span+1,end=start+game.span-1;
  const unlocked=p.cleared>=start-1,won=p.cleared>=end;
  const medals=road.realms.map(r=>{
-  const done=p.cleared>=(r.id+1)*road.span;
+  const done=p.cleared>=(r.id+1)*game.span;
   return action('realm-'+r.id,keeper(r.id)+'<span>'+String(r.id+1).padStart(2,'0')+(done?' ✓':'')+'</span>',
-    'medal'+(viewRealm===r.id?' selected':'')+(done?' owned':p.cleared<r.id*road.span?' later':''))
+    'medal'+(viewRealm===r.id?' selected':'')+(done?' owned':p.cleared<r.id*game.span?' later':''))
  }).join('');
- const total=Math.min(12,Math.floor(p.cleared/road.span));
+ const total=Math.min(12,Math.floor(p.cleared/game.span));
  let jump='';
  if(!active()&&unlocked){
   const available=[];
@@ -173,8 +301,8 @@ function atlas(id){
   const dest=available.includes(p.start)?p.start:available.at(-1);
   if(p.cleared)jump='<div class="row run"><select aria-label="Starting wave" id="destination">'+available.map(w=>'<option value="'+w+'" '+(w===dest?'selected':'')+'>Wave '+w+'</option>').join('')+'</select>'+action('jump','Play here')+'</div>'
  }
- show('atlas',header('Realms',total+' / 12')+
-  '<small>'+(p.cleared>=FINISH?'Campaign complete · Endless unlocked'+(p.record?' · '+duration(p.record.seconds)+' in battle':''):'Clear wave '+FINISH+' to defeat the Eclipse Dragon.')+'</small>'+
+ show('atlas',header('Realms',total+' / 12')+hallButton()+
+  '<small>'+(p.cleared>=game.finish?'Campaign complete · Endless unlocked'+(p.record?' · '+duration(p.record.seconds)+' in battle':''):'Clear wave '+game.finish+' to defeat the Eclipse Dragon.')+'</small>'+
   '<div class="medals">'+medals+'</div>'+
   '<div class="realmInfo"><h2>'+a.name+'<small>'+start+'–'+end+'</small></h2>'+
   '<p>'+a.boss+' · '+a.hint+'</p>'+pinText(a.id)+'</div>'+
@@ -183,27 +311,29 @@ function atlas(id){
     won?action('carry',p.pin===a.id?'Use local pegs':'Carry '+a.pin+' pegs to every realm'):
     '<small>Clear wave '+end+' to carry this peg into other realms.</small>')+
   (p.pin>=0?'<small>Carrying '+road.realms[p.pin].pin+' pegs · replaces the local peg.</small>':'')+
-  jump+action(active()?'resume':'latest',active()?'Resume':(p.cleared>=FINISH?'Endless':'Continue')+' · Wave '+(p.cleared+1),'gold'));
+  jump+action(active()?'resume':'latest',active()?'Resume':(p.cleared>=game.finish?'Endless':'Continue')+' · Wave '+(p.cleared+1),'gold'));
 }
 function pause(){
  const buffs=perks.filter(q=>game.buff[q[0]]);
  show('pause',header(active()?'Paused':'How to play')+
   action('back',active()?'Resume':'Play','gold')+
- action('map',keeper(game.realm,36)+road.title(game.wave)+' · Map')+
- '<p>Hold and drag to rain weapons. Stop the masks at the red line. Each clear saves your place and gives +1s of energy, or +3s for a boss.</p>'+
+ (p.trial?action('leaveTrial','Exit trial'):action('map',keeper(game.realm,36)+road.title(game.wave,p)+' · Map')+hallButton())+
+ '<p>'+ascensions.paths[p.path].controls+' Stop the masks at the red line.</p>'+
+ (p.trial?'<p>Practice only. Coins and progress stay in this trial.</p>':'<small>Every clear saves your place and gives +1s of energy, or +3s for a boss.</small>')+
  (game.wave>=6?pinText(game.pin):'')+
  '<div class="legend">'+pic('pin')+'Gold pegs double damage.'+pic('split')+'Violet pegs copy weapons.'+pic('storm')+'Storm breaks blue wards and hits the board.</div>'+
- (game.wave%5===0?'<p>'+road.region(game.wave).boss+' · '+road.region(game.wave).hint+'</p>':'')+
- '<p>Keep your coins after each run. Buy permanent upgrades in the Forge.</p>'+
+ (game.wave%5===0?'<p>'+road.region(game.wave,p).boss+' · '+road.region(game.wave,p).hint+'</p>':'')+
+ (p.trial?'':'<p>Keep your coins after each run. Buy permanent upgrades in the Forge.</p>')+
  (buffs.length?'<div class="boons">'+buffs.map(q=>'<small>'+q[1]+' · '+q[2]+'</small>').join('')+'</div>':'')+
- '<small class="keys">Move ← → · Drop Space · Weapons 1–3 · Storm X</small>'+
+ '<small class="keys">Move '+(p.path===3?'with arrows':'← →')+' · Space to '+(['drop','start','fire','build'][p.path])+' · Weapons 1–3 · Storm X</small>'+
  '<div class="row options">'+action('sound',pic(p.sound?'sound':'mute')+(p.sound?'Sound on':'Muted'))+action('motion','Shake '+(p.motion?'on':'off'))+'</div>'+
  '<small>Best wave '+p.best+' · '+fmt(p.kills)+' kills · '+p.runs+' runs · '+duration(p.seconds)+' in battle</small>'+
  action('update','Check for updates','plain')+
- (active()?action('forge','End run & forge'):''))
+ (active()&&!p.trial?action('forge','End run & forge'):''))
 }
 function openForge(){
- if(game.phase==='gap'&&game.wave%road.span===0&&game.wave<=FINISH){
+ if(p.trial){endTrial();return}
+ if(game.phase==='gap'&&game.wave%game.span===0&&game.wave<=game.finish){
   game.over(-3);results();return
  }
  if(active()){
@@ -212,6 +342,10 @@ function openForge(){
  const next=recommend(p,game);
  selected=next>=0?next:0;
  forge()
+}
+function effectOf(node){
+ if(p.path===2&&node[0]==='speed')return 'Fire 10% more shots across volleys';
+ return node[2]
 }
 function forge(){
  let tree='';const advice=recommend(p,game);
@@ -223,7 +357,7 @@ function forge(){
  const path=paths[selected%5],y=Math.floor(selected/5),node=path[y],lock=gate(path,y,p),price=cost(node,p),rank=p.ranks[node[0]]||0;
  show('forge',header('Forge',coins(p.coins))+
  '<small>Permanent ranks · Follow each path down. The star marks a suggested upgrade.</small><div class="tree">'+tree+'</div>'+
- '<div class="info"><h2>'+node[1]+' <small>'+rank+' / '+node[3]+'</small></h2><p>'+node[2]+'</p></div>'+
+ '<div class="info"><h2>'+node[1]+' <small>'+rank+' / '+node[3]+'</small></h2><p>'+effectOf(node)+'</p></div>'+
  '<button class="'+(!lock&&p.coins>=price?'gold':'')+'" data-do="buy" '+(lock||price>p.coins?'disabled':'')+'>'+(lock?(lock==='Max'?'Max rank':'Requires '+lock):'Upgrade '+coins(price))+'</button>'+
  '<div class="row run">'+action('map','Map')+action('retry',pic('play')+'Wave '+p.start)+'</div>');
 }
@@ -235,14 +369,22 @@ function pick(){
 }
 function results(){
  const g=game,a=road.realms[g.realm];
+ if(p.trial){
+  show('over',header(g.why===-4?'Trial clear':'Trial ended','',false)+
+   '<div class="victory">'+emblem(p.path)+'<h2>'+ascensions.paths[p.path].name+'</h2></div>'+
+   '<p>'+ascensions.paths[p.path].controls+'</p><small>Practice only. Your campaign and wallet are unchanged.</small>'+
+   action('leaveTrial','Ascensions','gold')+action('trial','Try again'));
+  return
+ }
  if(g.why===-3){
-  const end=g.wave===FINISH;
-  const dest=road.region(p.cleared+1);
+  const end=g.wave===g.finish;
+  const dest=road.region(p.cleared+1,p);
   show('over',header(end?'Dawn returns':'Realm cleared','',false)+
     '<div class="victory">'+keeper(g.realm,94)+'<h2>'+a.boss+' defeated</h2><small>'+a.name+' · Wave '+g.wave+'</small></div>'+
     (end?'<p>The Eclipse Dragon falls. Lanterns light the road all the way back to the first gate.</p><small>First clear · '+duration(p.record.seconds)+' in battle · '+p.record.runs+' runs · '+fmt(p.record.kills)+' kills</small>':
-    '<p>'+road.title(p.cleared+1)+' lies ahead. '+dest.hint+'</p>')+
+    '<p>'+road.title(p.cleared+1,p)+' lies ahead. '+dest.hint+'</p>')+
     pinText(g.realm)+'<small>You can now carry this peg into any realm from the map.</small>'+
+    (end?'<p class="reward">'+(p.boons&16?'Phoenix unlocked · The gate revives once per run on every path.':ascensions.pending(book)?'Your ascension is waiting.':'Choose an ascension to unlock a permanent bonus on all paths.')+'</p>'+hallButton():'')+
     action('latest',end?'Enter Endless':'Continue · Wave '+(p.cleared+1),'gold')+
     '<div class="row run">'+action('map','Realms')+action('forge','Forge '+coins(p.coins))+'</div>');
   return
@@ -257,11 +399,13 @@ function results(){
  '<h2 class="score">Wave '+g.wave+' <small>Best '+p.best+'</small></h2>'+
  '<div class="summary"><div>'+coins(g.earned)+'<small>Earned</small></div><div>'+g.kills+'<small>Kills</small></div><div>'+g.bestCombo+'×<small>Best combo</small></div></div><p>'+tip+'</p>'+
  (boss&&hp<100&&p.scar?.wave===g.wave?'<small>Boss damage carries over to your retry.</small>':'')+
- (item?'<small>Try '+item[1]+' · '+item[2]+'</small>':'')+
+ (item?'<small>Try '+item[1]+' · '+effectOf(item)+'</small>':'')+
  action('forge',pic('anvil')+'Forge '+coins(p.coins),item?'gold':'')+action('retry','Retry · Wave '+p.start,item?'':'gold'))
 }
 function back(){
- if(mode==='pick'||mode==='over')return;
+ if(mode==='pick'||mode==='over'||stale)return;
+ if(mode==='confirm'){hall(inspected);return}
+ if(mode==='hall'){leaveHall();return}
  if(mode==='atlas'){
   if(fromMap==='pause')pause();
   else if(fromMap==='forge')forge();
@@ -275,13 +419,23 @@ sheet.oncancel=e=>{e.preventDefault();back()};
 content.onclick=async e=>{
  const btn=e.target.closest('button');if(!btn)return;
  const act=btn.dataset.do;
+ if(stale){if(act==='reload')location.reload();return}
  sfx('tap');
  if(act==='back')back();
+ if(act==='hall')hall();
+ if(act.startsWith('view-'))hall(Number(act.slice(5)));
+ if(act==='review')confirmPath();
+ if(act==='cancel')hall(inspected);
+ if(act==='ascend')switchPath(true);
+ if(act==='switch')switchPath(false);
+ if(act==='return')retry();
+ if(act==='trial')trial();
+ if(act==='leaveTrial')endTrial();
  if(act==='retry')retry();
  if(act==='map')atlas();
  if(act==='resume')hide();
  if(act.startsWith('realm-'))atlas(Number(act.slice(6)));
- if(act==='carry'&&!active()&&p.cleared>=(viewRealm+1)*road.span){
+ if(act==='carry'&&!active()&&p.cleared>=(viewRealm+1)*game.span){
   p.pin=p.pin===viewRealm?-1:viewRealm;game.pin=road.pinOf(game.wave,p);atlas(viewRealm);sfx('buy')
  }
  if(act==='latest'&&!active()){p.start=p.cleared+1;retry()}
@@ -326,5 +480,6 @@ function tick(now){
  requestAnimationFrame(tick)
 }
 images(document);logo();refresh();
+if(unreadable)notice('Save unavailable · Changes will not persist');
 if(game.phase==='pick')pick();else if(active())pause();
 requestAnimationFrame(tick);

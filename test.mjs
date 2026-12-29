@@ -127,3 +127,88 @@ assert.equal(replay.cleared,91);
 assert.equal(road.pinOf(80,{pin:9,cleared:75}),1);
 assert.equal(road.title(FINISH+1),'Endless');
 console.log('Legacy saves, every formation, boss retries, transferable pegs, campaign ending and Endless passed.');
+
+const pathsAPI=(await import('./ascensions.js')).default;
+const books=pathsAPI;
+const fromV2={...fresh(),version:2,coins:531,cleared:1000,start:1001,ranks:{might:21},record:{runs:105,kills:999,seconds:7400}};
+delete fromV2.path;delete fromV2.boons;
+assert.equal(books.select(books.load(null,restoreProfile),1,fresh,true),false);
+for(const order of [[1,2,3],[1,3,2],[2,1,3],[2,3,1],[3,2,1],[3,1,2]]){
+ let book=books.load(fromV2,restoreProfile);
+ let mask=0;
+ for(const id of order){
+  assert.ok(books.canStart(book,id));
+  assert.equal(books.select(book,id,fresh,false),false);
+  assert.ok(books.select(book,id,fresh,true));
+  mask|=1<<id;
+  const path=book.slots[id],g=new Run(path);
+  assert.equal(path.boons,mask);
+  assert.equal(path.coins,0);assert.deepEqual(path.ranks,{});
+  assert.equal(g.span,10);assert.equal(g.finish,120);
+  assert.equal(g.maxHP,mask&2?4:3);assert.equal(g.power,mask&2?1.15:1);
+  assert.equal(g.maxTime,mask&4?30:25);
+  assert.equal(books.pending(book),id);
+  assert.ok(!order.some(k=>books.canStart(book,k)));
+  path.active=g.save();assert.equal(books.select(book,0,fresh),false);path.active=null;
+  path.coins=88;
+  assert.ok(books.select(book,0,fresh));
+  const original=book.slots[0];
+  assert.equal(original.start,1001);assert.equal(original.coins,531);assert.equal(original.ranks.might,21);
+  assert.deepEqual(original.record,fromV2.record);
+  assert.equal(original.boons,mask);
+  assert.equal(new Run(original).finish,780);
+  assert.ok(books.select(book,id,fresh));assert.equal(path.coins,88);
+  const boss=new Run(Object.assign(path,{start:120,cleared:119}));
+  assert.equal(boss.realm,11);assert.equal(boss.enemies[0].stages,2);
+  boss.play();boss.won();
+  for(let t=0;t<120;t++)boss.step(STEP,150,false);
+  assert.equal(boss.why,-3);assert.equal(path.start,121);
+  book=books.load(JSON.parse(JSON.stringify(book)),restoreProfile);
+  assert.equal(books.pending(book),undefined)
+ }
+ assert.ok(book.slots.every(slot=>slot.boons===30));
+ assert.ok(![1,2,3].some(id=>books.canStart(book,id)))
+}
+const phoenix=new Run({...fresh(),boons:30,start:780});
+phoenix.play();const dragon=phoenix.enemies[0];
+dragon.y=75;phoenix.step(STEP,200,false);
+assert.equal(phoenix.hp,phoenix.maxHP);assert.equal(phoenix.charge,100);
+assert.equal(dragon.hp,dragon.max);assert.ok(dragon.y>450);assert.equal(phoenix.p.cleared,0);
+dragon.y=75;phoenix.step(STEP,200,false);assert.equal(phoenix.why,6);
+
+const rebound=new Run(fresh(1));rebound.play();
+const blade=rebound.create(0,195,588);
+blade.spent=true;rebound.step(STEP,200,false);
+assert.equal(blade.returned,true);assert.equal(blade.spent,false);assert.equal(blade.power,3);
+assert.equal(rebound.catches,1);assert.ok(blade.vy<0);
+
+for(const rank of [0,1,2,3]){
+ const vol=new Run({...fresh(2),weapon:2,ranks:{speed:rank}});
+ vol.play();const still=vol.save();
+ for(let t=0;t<120;t++)vol.step(STEP,200,true);
+ assert.deepEqual(vol.save(),still);
+ for(let t=0;t<10;t++){
+  assert.ok(vol.launch(100));assert.equal(vol.launch(200),false);
+  vol.turn=0
+ }
+ assert.equal(vol.shots,Math.floor(20*(1+.1*rank)/.79));
+ vol.launch(370);
+ for(let t=0;t<300;t++)vol.step(STEP,200,false);
+ assert.ok(vol.waiting||vol.phase==='gap');
+ assert.ok(vol.time>=22.98)
+}
+const towers=new Run(fresh(3));towers.play();
+assert.equal(towers.place(200,530,2),false);
+for(let i=0;i<2;i++)towers.place(towers.pegs[i].x,103,i);
+towers.step(STEP,100,false);assert.equal(towers.clock,0);assert.equal(towers.shots,0);
+towers.place(towers.pegs[3].x,103,2);towers.step(STEP,100,false);assert.equal(towers.shots,3);
+const remaining=towers.towers[0].cool;
+towers.place(towers.pegs[4].x,103,2);
+assert.deepEqual(towers.towers.map(t=>t.id),[1,3,4]);
+assert.equal(towers.towers[2].cool,remaining);
+towers.place(towers.pegs[1].x,103,0);assert.equal(towers.towers.length,3);
+for(const g of [rebound,towers]){
+ const restored=new Run(g.p,undefined,JSON.parse(JSON.stringify(g.save())));
+ assert.deepEqual(restored.save(),g.save())
+}
+console.log('All ascension orders, save isolation, shared bonuses, Phoenix, Rebound, Volley and Watchtower passed.');

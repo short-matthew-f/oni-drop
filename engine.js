@@ -53,9 +53,9 @@ const perks=[
  ['homing','Hunter','Weapons bend toward nearby enemies.','kunai'],
  ['scorch','Sunburst','Every third kill explodes into nearby foes.','pin']
 ];
-const fresh=()=>({version:2,ranks:{},coins:0,best:0,kills:0,runs:0,bosses:0,cleared:0,start:1,weapon:0,sound:true,motion:true,active:null,pin:-1,seconds:0,record:null,scar:null});
+const fresh=(path=0)=>({version:3,path,boons:0,ranks:{},coins:0,best:0,kills:0,runs:0,bosses:0,cleared:0,start:1,weapon:0,sound:true,motion:true,active:null,pin:-1,seconds:0,record:null,scar:null});
 function restoreProfile(data){
- const p=Object.assign(fresh(),data);
+ const p=Object.assign(fresh(),data,{version:3});
  if(!data.version){
   // The first version had no map, and its default retry always reset to wave 1.
   if(p.start===1)p.start=p.cleared+1;
@@ -146,17 +146,22 @@ function fly(s,pegs,dt,bounce){
 class Run{
  constructor(profile,emit=()=>{},resume=null){
   this.p=profile;this.fx=emit;this.r=profile.ranks;
+  this.towers=[];this.fanRemainder=[0,0,0];this.catches=0;this.turn=0;this.revived=false;
   if(resume)Object.assign(this,resume);
   else{
-   this.wave=profile.start;this.maxHP=this.hp=3+this.level('guard');
-   this.maxTime=this.time=25+2*this.level('cell');
+   this.wave=profile.start;this.maxHP=this.hp=3+this.level('guard')+(this.has(1)?1:0);
+   this.maxTime=this.time=25+2*this.level('cell')+(this.has(2)?5:0);
    this.charge=0;this.kills=this.earned=this.bounces=this.victories=this.shots=this.hits=this.clock=0;
    this.streak=this.comboTime=this.bestCombo=this.cool=this.timer=this.spirit=this.uid=0;
    this.bullets=[];this.enemies=[];this.buff={};this.phase='ready';this.choices=[];
    this.populate(true)
   }
-  this.pegs=pins(this.wave,this.r,this.buff);this.realm=road.land(this.wave);this.pin=road.pinOf(this.wave,this.p)
+  this.pegs=pins(this.wave,this.r,this.buff);this.realm=road.land(this.wave,this.p);this.pin=road.pinOf(this.wave,this.p)
  }
+ get path(){return this.p.path||0}
+ get span(){return road.spanOf(this.p)}
+ get finish(){return road.endOf(this.p)}
+ has(i){return !!(this.p.boons&(1<<i))}
  level(k){return this.r[k]||0}
  save(){const {p,fx,r,pegs,...data}=this;return data}
  play(){
@@ -166,12 +171,13 @@ class Run{
  count(){return Math.min(26,7+Math.floor((this.wave-1)*.85))}
  populate(first=false){
   const w=this.wave,n=this.count(),boss=w%5===0;
-  this.pegs=pins(w,this.r,this.buff);this.realm=road.land(w);this.pin=road.pinOf(w,this.p);
+  this.pegs=pins(w,this.r,this.buff);this.realm=road.land(w,this.p);this.pin=road.pinOf(w,this.p);
   this.packTime=0;this.packs=0;this.rows=0;this.waveTime=0;
+  this.turn=0;
   if(w>=6){
    this.total=0;this.killed=0;this.timer=0;
    this.rows=(boss?4:6)+((w*7+Math.floor(w/5))%3)+(w>45?1:0)+(w>180?2:0)+(w>400?1:0)+(w>640?1:0)-(w<15?2:0);
-   for(let j=0;j<this.rows;j++)this.total+=road.formation(w,j).length;
+   for(let j=0;j<this.rows;j++)this.total+=road.formation(w,j,this.p).length;
    if(boss){this.total++;this.mob(6,200,510)}
    this.spawnPack();
    return
@@ -202,7 +208,7 @@ class Run{
  }
  spawnPack(){
   const row=this.packs++;
-  for(const a of road.formation(this.wave,row)){
+  for(const a of road.formation(this.wave,row,this.p)){
    const e=this.mob(a.k,a.x,(row?575:467)+a.y*.56);
    e.drift=a.drift;
    if(this.wave>=25&&e.id%7===0)e.ward=1;
@@ -212,8 +218,8 @@ class Run{
  }
  mob(k,x,y,small=false){
   const w=this.wave;
-  const scale=road.scale(w);
-  const royal=w%road.span===0;
+  const scale=this.scale;
+  const royal=w%this.span===0;
   const hp=Math.ceil((small?4:k===6&&w>5?(royal?275:90):[11,8,25,8,14,16,70][k])*scale);
   const id=++this.uid;
   this.enemies.push({id,k,x,origin:x,y,hp,max:hp,r:small?13:[20,17,23,17,20,20,46][k],small,
@@ -236,24 +242,71 @@ class Run{
   if(this.bullets.length<125)this.bullets.push(s);
   return s
  }
- drop(aim){
+ // In Volley, the simulation clock only advances for two seconds per launch.
+ get waiting(){return this.path===2&&this.phase==='live'&&this.turn<=0}
+ get barrel(){return this.path===1?200+Math.sin(this.clock*1.83)*165:200}
+ launch(x){
+  if(!this.waiting)return false;
+  this.turn=2;
   const k=this.p.weapon;
+  const volleys=2/weapons[k][2]*(1+.10*this.level('speed'))+this.fanRemainder[k];
+  const n=Math.max(2,Math.floor(volleys));
+  this.fanRemainder[k]=volleys-n;
+  for(let i=0;i<n;i++){
+   const t=(i-(n-1)*.5)/(n-1);
+   this.drop(clamp(x+t*22,13,W-13),k,41,t*332,1,i===0)
+  }
+  return true
+ }
+ site(x,y){
+  if(y>390||y<60)return -1;
+  let id=-1,near=44*44;
+  for(let j=0;j<45;j++){
+   const a=this.pegs[j],d=(x-a.x)**2+(y-a.y)**2;
+   if(d<near){near=d;id=j}
+  }
+  return id
+ }
+ place(x,y,k=this.p.weapon){
+  if(this.path!==3||this.phase!=='live'||!weapons[k])return false;
+  const id=this.site(x,y);
+  if(id<0)return false;
+  const old=this.towers.findIndex(t=>t.id===id);
+  const previous=old>=0?this.towers.splice(old,1)[0]:this.towers.length===3?this.towers.shift():null;
+  // Move an existing weapon's reload timer too, so a flurry of taps can't
+  // bypass the firing rate. The queue also determines the next replacement.
+  this.towers.push({id,k,fuel:7,cool:previous?.cool??0,count:previous?.count??0});
+  this.fx('place',this.pegs[id].x,this.pegs[id].y,k);
+  return true
+ }
+ defend(dt){
+  for(const t of this.towers){
+   t.fuel=Math.max(0,t.fuel-dt);
+   t.cool-=dt;
+   if(t.cool>0)continue;
+   const peg=this.pegs[t.id];
+   const arc=Math.sin(++t.count*2.39)*89;
+   this.drop(peg.x,t.k,peg.y+21,arc,.95);
+   t.cool=this.cool*(t.fuel>0?1.7:3.4)
+  }
+ }
+ drop(aim,k=this.p.weapon,y=41,vx=0,boost=1,sound=true){
   this.shots++;
   const mirror=Math.random()<this.level('fan')*.12;
-  const power=this.buff.barrage?.78:1;
+  const power=(this.buff.barrage?.78:1)*boost;
   const volley=(shift)=>{
-   if(k===1){this.create(k,aim,41,shift-80,165,power);this.create(k,aim,41,shift+80,165,power)}
-   else this.create(k,aim,41,shift,160,power)
+   if(k===1){this.create(k,aim,y,vx+shift-80,165,power);this.create(k,aim,y,vx+shift+80,165,power)}
+   else this.create(k,aim,y,vx+shift,160,power)
   };
   const side=this.shots%2?136:-136;
   volley(0);
   if(mirror)volley(side);
   if(this.buff.barrage)volley(mirror?-side:side);
-  if(this.buff.bombs&&this.shots%4===0)for(let v of [-60,60])this.create(2,aim,42,v);
+  if(this.buff.bombs&&this.shots%4===0)for(let v of [-60,60])this.create(2,aim,y+1,v);
   this.cool=weapons[k][2]/(1+.10*this.level('speed'));
-  this.fx('drop',aim,35,k)
+  if(sound)this.fx('drop',aim,y-6,k)
  }
- get power(){return (1+this.level('might')*.2)*(this.buff.spike?2:1)*(1+.09*this.level('rage')*(this.maxHP-this.hp))}
+ get power(){return (this.has(1)?1.15:1)*(1+this.level('might')*.2)*(this.buff.spike?2:1)*(1+.09*this.level('rage')*(this.maxHP-this.hp))}
  bounce(s,pin,j){
   // Count each pin once per weapon, even if it rattles or is recalled.
   if(s.b>=12||s.pins?.includes(j))return;
@@ -261,7 +314,7 @@ class Run{
   s.b++;this.bounces++;
   // Normalize for the number of weapons in a volley and dense late-game boards.
   const charge=(pin.k?1:.5)*(s.k===2?1.6:s.k===1?.8:1)*12/Math.max(12,this.bullets.length);
-  this.charge=Math.min(100,this.charge+charge*(this.buff.surge?2:1)*(1+.15*this.level('thunder')));
+  this.charge=Math.min(100,this.charge+charge*(this.has(3)?1.25:1)*(this.buff.surge?2:1)*(1+.15*this.level('thunder')));
   this.fx('peg',pin.x,pin.y,pin.k,j);
   if(pin.k===3&&!s.rune){
    s.rune=true;
@@ -329,7 +382,7 @@ class Run{
   this.comboTime=1.65;this.streak++;this.bestCombo=Math.max(this.streak,this.bestCombo);
   const value=(e.k===6?14:e.small?1:e.k===2?3:2)+Math.floor(this.wave/130);
   // Carry partial coins so a Bounty rank pays even on 2-coin kills.
-  const bounty=value*(1+this.level('luck')*.12)*(this.buff.rich?2:1)*(1+Math.min(10,this.streak-1)*.055)+(this.fraction||0);
+  const bounty=value*(this.has(2)?1.25:1)*(1+this.level('luck')*.12)*(this.buff.rich?2:1)*(1+Math.min(10,this.streak-1)*.055)+(this.fraction||0);
   const reward=Math.floor(bounty);
   this.fraction=bounty-reward;
   this.earn(reward,e.x,e.y);this.time=Math.min(this.maxTime,this.time+(this.killed<=32?this.level('leech')*.01:0));
@@ -366,14 +419,20 @@ class Run{
   s.hit.push(e.id);
   return k!==0||s.hit.length>=2+this.level('pierce')
  }
+ get scale(){
+  const w=this.wave;
+  if(!this.path||w<6)return road.scale(w);
+  const base=road.scale(Math.min(w,this.finish))*(1+.007*Math.min(w,this.finish));
+  return base*1.055**clamp(w-this.finish,0,300)
+ }
  get stormScale(){
-  return this.wave<=5?1.10**Math.max(0,this.wave-4):.9+road.scale(this.wave)**.64*.075
+  return this.wave<=5?1.10**Math.max(0,this.wave-4):.9+this.scale**.64*.075
  }
  storm(){
   if(this.phase!=='live'||this.charge<100||!this.enemies.some(e=>e.hp>0&&e.y<=H+e.r))return false;
   this.charge=0;this.fx('storm',200,324);
   for(const e of this.enemies.slice())if(e.hp>0&&e.y<=H+e.r){
-   e.ward=0;this.fx('zap',200,10,e.x,e.y);this.damage(e,24*this.power*(1+.30*this.level('fury'))*this.stormScale)
+   e.ward=0;this.fx('zap',200,10,e.x,e.y);this.damage(e,24*this.power*(this.has(3)?1.3:1)*(1+.30*this.level('fury'))*this.stormScale)
   }
   return true
  }
@@ -382,7 +441,7 @@ class Run{
   // Keep the furthest cleared wave for quick retries, even during replays.
   if(this.wave>=this.p.cleared)this.p.start=this.wave+1;
   if(this.p.scar?.wave===this.wave)this.p.scar=null;
-  if(this.wave===FINISH&&!this.p.record)this.p.record={runs:this.p.runs,kills:this.p.kills,seconds:this.p.seconds};
+  if(this.wave===this.finish&&!this.p.record)this.p.record={runs:this.p.runs,kills:this.p.kills,seconds:this.p.seconds};
   this.p.cleared=Math.max(this.wave,this.p.cleared);
   const boss=this.wave%5===0;
   this.time=Math.min(this.maxTime,this.time+(boss?3:1)+(this.buff.rebate?1:0));
@@ -412,9 +471,10 @@ class Run{
   if(this.phase==='gap'){
    this.timer-=dt;
    if(this.timer<=0){
-    if(this.wave%road.span===0&&this.wave<=FINISH){
+    if(this.wave%this.span===0&&this.wave<=this.finish){
      this.over(-3);return
     }
+    if(this.p.trial){this.over(-4);return}
     const options=perks.filter(q=>!this.buff[q[0]]);
     if(options.length&&this.victories%3===0){
      this.choices=[];
@@ -425,9 +485,19 @@ class Run{
    return
   }
   if(this.phase!=='live')return;
+  if(this.waiting){
+   this.enemies=this.enemies.filter(e=>e.hp>0);
+   if(!this.enemies.length&&this.packs>=this.rows)this.won();
+   return
+  }
+  if(this.path===2)this.turn=Math.max(0,this.turn-dt);
+  if(this.path===3&&this.towers.length<3)return;
   this.clock+=dt;this.p.seconds+=dt;this.waveTime+=dt;this.time-=dt;this.cool-=dt;
   if((this.comboTime-=dt)<=0)this.streak=0;
-  if(fire&&this.cool<=0)this.drop(aim);
+  if(this.path===1){
+   if(this.cool<=0)this.drop(this.barrel,this.p.weapon,41,0,.68)
+  }else if(this.path===3)this.defend(dt);
+  else if(!this.path&&fire&&this.cool<=0)this.drop(aim);
   if(this.level('wisp')&&(this.spirit-=dt)<=0){
    this.spirit=3/this.level('wisp');this.create(0,20+Math.random()*360,38)
   }
@@ -438,7 +508,7 @@ class Run{
   }
   for(let i=this.bullets.length-1;i>=0;i--){
    const s=this.bullets[i];s.life+=dt;
-   if(this.buff.homing||s.rune&&this.pin===8){
+   if(!s.returned&&!s.spent&&(this.buff.homing||s.rune&&this.pin===8)){
     let d=130,target;
     for(const e of this.enemies){
      const dist=Math.hypot(e.x-s.x,e.y-s.y);
@@ -446,15 +516,32 @@ class Run{
     }
     if(target)s.vx=clamp(s.vx+(target.x-s.x)*dt*18,-280,280)
    }
-   if(s.life<2.35)fly(s,this.pegs,dt,(o,p,j)=>this.bounce(o,p,j));
+   if(s.returned){
+    s.y+=s.vy*dt;s.x+=s.vx*dt;
+    if(s.x<s.r||s.x>W-s.r){s.x=clamp(s.x,s.r,W-s.r);s.vx*=-1}
+    if(s.y<GATE){this.bullets.splice(i,1);continue}
+   }else if(s.spent)s.y+=dt*460;
+   else if(s.life<2.35)fly(s,this.pegs,dt,(o,p,j)=>this.bounce(o,p,j));
    else {s.y+=dt*500;s.x=clamp(s.x,s.r,W-s.r)}
    s.spin+=dt*(s.vx>0?1:-1)*(s.k===1?14:6);
+   if(this.path===1&&!s.returned&&!s.passed&&s.y>=595-s.r){
+    s.passed=true;
+    const offset=s.x-clamp(aim,52,W-52);
+    if(Math.abs(offset)<=52+s.r){
+     s.y=595-s.r;s.vy=-730;s.vx=offset*4.6;s.returned=true;s.spent=false;
+     s.power*=3;s.hit=[];s.trail=[];this.catches++;
+     this.charge=Math.min(100,this.charge+3);
+     this.time=Math.min(this.maxTime,this.time+.12);
+     this.fx('catch',s.x,s.y,this.catches)
+    }
+   }
    let done=false;
-   for(const e of this.enemies){
+   if(!s.spent)for(const e of this.enemies){
     if(e.hp>0&&e.y<H+e.r&&!s.hit.includes(e.id)&&(s.x-e.x)**2+(s.y-e.y)**2<(s.r+e.r+2)**2&&this.hit(s,e)){done=true;break}
    }
+   if(done&&this.path===1&&!s.returned&&!s.passed){s.spent=true;done=false}
    if(s.y>H+s.r){
-    if(!s.hit.length&&!s.recalled&&Math.random()<.1*this.level('echo')){s.x=aim;s.y=41;s.recalled=true;s.life=0;s.vy=180;s.trail=[]}
+    if(!s.hit.length&&!s.recalled&&Math.random()<.1*this.level('echo')){s.x=aim;s.y=41;s.recalled=true;s.passed=false;s.life=0;s.vy=180;s.trail=[]}
     else done=true
    }
    if(done)this.bullets.splice(i,1)
@@ -483,7 +570,13 @@ class Run{
    if(e.y-e.r<GATE){
     this.hp-=e.k===6?this.hp:1;
     if(e.k!==6)e.hp=0;this.fx('leak',e.x,GATE);
-    if(this.hp<=0){this.over(e.k);return}
+    if(this.hp<=0){
+     if(this.has(4)&&!this.revived){
+      this.revived=true;this.hp=this.maxHP;this.charge=100;
+      if(e.k===6){e.y=510;e.action=2.4}
+      this.fx('revive',200,200)
+     }else{this.over(e.k);return}
+    }
    }
   }
   this.enemies=this.enemies.filter(e=>e.hp>0);
