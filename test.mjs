@@ -47,8 +47,9 @@ const violet=r.pegs.findIndex(pin=>pin.k===2);
 r.bounce(s,r.pegs[violet],violet);
 assert.equal(r.bullets.length,2);
 r.charge=100;assert.ok(r.storm());assert.equal(r.charge,0);
-for(let w=1;w<=100;w++){
+for(let w=1;w<=engine.FINISH+50;w++){
  const g=new Run({...fresh(),start:w});
+ while(g.packs<g.rows)g.spawnPack();
  assert.equal(g.enemies.length,g.total);
  assert.ok(g.enemies.every(e=>e.x>=e.r&&e.x<=400-e.r));
  if(w%5===0)assert.equal(g.enemies[0].k,6)
@@ -67,3 +68,62 @@ for(const path of paths)for(let i=0;i<path.length;i++){
  assert.equal(gate(path,i,rich),'Max');assert.equal(buy(path,i,rich),false)
 }
 console.log('Combat, rewards, boss, saves, and all 25 upgrade caps passed.');
+
+const {restoreProfile,road,FINISH}=engine;
+const legacy={...fresh(),start:1,cleared:23,best:24,coins:375,ranks:{might:4}};
+delete legacy.version;
+const live=new Run({...legacy,start:24});live.play();
+legacy.active=live.save();
+delete legacy.active.packs;delete legacy.active.rows;
+const migrated=restoreProfile(legacy);
+assert.equal(migrated.start,24);
+assert.equal(migrated.ranks.might,4);
+assert.equal(migrated.coins,375);
+assert.deepEqual(restoreProfile(JSON.parse(JSON.stringify(migrated))),migrated);
+const mid=new Run(migrated,undefined,migrated.active);
+mid.step(STEP,90,true);
+assert.ok(Number.isFinite(mid.p.seconds)&&Number.isFinite(mid.time));
+assert.equal(mid.phase,'live');
+
+for(const realm of road.realms){
+ const last=(realm.id+1)*road.span;
+ const profile={...fresh(),start:last,cleared:last-1};
+ let run=new Run(profile);
+ run.play();
+ const e=run.enemies[0];
+ assert.equal(run.realm,realm.id);
+ assert.equal(e.k,6);assert.ok(e.ward>0);
+ run.damage(e,e.max);assert.equal(e.hp,e.max);
+ run.charge=100;run.storm();assert.equal(e.ward,0);
+ run.damage(e,e.max);assert.equal(e.stages,1);
+ run.over(-1);
+ const saved=restoreProfile(JSON.parse(JSON.stringify(profile)));
+ run=new Run(saved);
+ assert.equal(run.enemies[0].hp,e.hp);
+ assert.equal(run.enemies[0].stages,e.stages);
+ run.play();
+ for(let tick=0;tick<3200&&run.phase!=='over';tick++){
+  for(const enemy of run.enemies.slice())run.damage(enemy,enemy.max);
+  run.step(STEP,210,false)
+ }
+ assert.equal(run.why,-3);
+ assert.equal(saved.cleared,last);assert.equal(saved.start,last+1);assert.equal(saved.scar,null);
+ assert.equal(Boolean(saved.record),last===FINISH);
+ saved.pin=realm.id;
+ const next=new Run(saved);
+ assert.equal(next.pin,realm.id);
+ assert.equal(next.wave,last+1);
+ const special=next.pegs.findIndex(pin=>pin.k===3);
+ assert.ok(special>=0);
+ const blade=next.create(0,200,40);
+ next.bounce(blade,next.pegs[special],special);
+ assert.equal(blade.rune,true);
+ next.hit(blade,next.enemies[0]);
+ assert.ok(Number.isFinite(next.time+next.charge))
+}
+const replay={...fresh(),start:1,cleared:91};
+const old=new Run(replay);old.play();old.won();
+assert.equal(replay.cleared,91);
+assert.equal(road.pinOf(80,{pin:9,cleared:75}),1);
+assert.equal(road.title(FINISH+1),'Endless');
+console.log('Legacy saves, every formation, boss retries, transferable pegs, campaign ending and Endless passed.');

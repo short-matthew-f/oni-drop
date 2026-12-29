@@ -13,9 +13,12 @@
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <link rel="icon" href="assets/icon-192.png">
 <link rel="stylesheet" href="style.css">
+<script defer src="campaign.js"></script>
 <script defer src="engine.js"></script>
 <script defer src="monsters.js"></script>
 <script defer src="art.js"></script>
+<script defer src="crowns.js"></script>
+<script defer src="seasons.js"></script>
 <script defer src="table.js"></script>
 <script defer src="game.js"></script>
 <script defer src="updates.js"></script>
@@ -24,7 +27,7 @@
 <main>
  <div class="title" aria-label="Oni Drop" role="img"><canvas id="logo" width="128" height="82"></canvas></div>
  <div class="stats panel">
-  <div class="wave">Wave <b id="number">01</b><span class="small" id="kills">0 / 7</span></div>
+  <button class="wave" id="map" aria-label="Campaign map"><span id="region"></span><span>Wave <b id="number">01</b> <span class="arrow">›</span></span><span class="small" id="kills">0 / 7</span></button>
   <div id="progress"></div>
   <div class="hp"><span>Gate</span><div id="hearts"></div></div>
   <div class="energy"><i data-icon="bolt"></i>Energy <b id="time"></b></div>

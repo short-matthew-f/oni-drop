@@ -145,3 +145,35 @@ select{background:#2b254c;color:white;font:1em Russo;border-radius:4px;padding:.
 .summary div{display:grid;grid-template-rows:1.55em auto;justify-items:center;align-items:center;font:1.14em Russo}
 #content .summary small{font: .77em Barlow}
 @media (max-aspect-ratio:1/1){#notice{bottom:calc(var(--bottom) + 24dvh)}}
+/* The wave counter opens the route without displacing the launcher. */
+#map{background:none;box-shadow:none;border:none;padding:0;display:grid;grid-template-columns:1fr auto;gap:0 .2em;text-align:left;line-height:1.1;letter-spacing:0;white-space:nowrap}
+#region{grid-column:1/-1;color:#fff3c1;font:.73em Barlow;text-transform:none}
+#map .arrow{color:var(--cyan)}
+.medals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.medal{flex-direction:column;gap:0;padding:.14em;font-size:.84em;border:2px solid #736490;box-shadow:0 0 0 2px var(--ink)}
+.medal.owned{border-color:#fcba3a;color:var(--gold)}
+.medal.later canvas{filter:saturate(.36);opacity:.62}
+.medal.selected{border-color:var(--cyan);color:var(--cyan);background:#1a4260}
+.realmInfo{background:#0c0b24aa;padding:.7em;border-radius:8px}
+.realmInfo h2{margin-right:0;gap:.4em;font-size:1.08em}
+.realmInfo h2 small{white-space:nowrap;color:#ffefbc}
+.realmInfo p{font-size:.9em;margin:.35em 0 .6em}
+.pininfo{color:#8effdf}
+.pininfo i{padding:.13em;border-radius:50%;box-shadow:0 0 0 2px #55f9d8;width:2em;background:#112437}
+.victory{text-align:center;padding:1em 0;background:radial-gradient(ellipse at 50% 30%,#bf63397f,transparent 65%)}
+.victory canvas{margin:auto}
+.victory h2{display:block;color:#fff6dc;margin:.5em 0 .25em}
+.node.advice:after{content:"★";font:18px sans-serif;color:#ffdb40;text-shadow:0 1px 2px #18071d,0 -1px 2px #18071d;position:absolute;left:-7px;top:-12px}
+#content .run button:last-child{flex:1.45}
+@media(max-aspect-ratio:1/1){
+ #map{grid-template-columns:auto;min-height:44px;text-align:center;font-size:1em}
+ #region{font-size:.82em}
+ .money{gap:.1em;font-size:.8em;margin-right:4.1em}
+}
+@media(max-height:700px){
+ .medal canvas{max-width:35px}
+ .medals{gap:6px}
+}
+@media(min-aspect-ratio:1/1) and (max-height:570px){
+ #map{min-height:2.1em;font-size:.96em}
+}

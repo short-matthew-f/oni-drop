@@ -1,4 +1,6 @@
 'use strict';
+const road=typeof module==='undefined'?journey:require('./campaign.js');
+const FINISH=road.finish;
 // All positions are in the same 400 by 640 table, even after a rotation.
 const W=400,H=640,GATE=61,STEP=1/120;
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
@@ -23,7 +25,7 @@ const paths=[
   ['fan','Mirror toss','+12% chance to drop an extra volley',8,540,6,'star']],
  [['cell','Spirit well','Start each run with 2 more seconds of energy',25,14,1,'bolt'],
   ['guard','Gatekeeper','Start each run with one more heart',5,56,2,'heart'],
-  ['leech','Second wind','Get 0.01s back for every kill',10,160,3,'bolt'],
+  ['leech','Second wind','Get 0.01s back per kill for 32 kills each wave',10,160,3,'bolt'],
   ['mend','Rebuild','Restore another heart after a boss',4,285,5,'heart'],
   ['snow','Winter wind','Every enemy climbs 4% slower',7,790,7,'ice']],
  [['pegs','Tempered pins','+5% damage per new pin, up to 12 pins',15,18,1,'pin'],
@@ -51,7 +53,25 @@ const perks=[
  ['homing','Hunter','Weapons bend toward nearby enemies.','kunai'],
  ['scorch','Sunburst','Every third kill explodes into nearby foes.','pin']
 ];
-const fresh=()=>({ranks:{},coins:0,best:0,kills:0,runs:0,bosses:0,cleared:0,start:1,weapon:0,sound:true,motion:true,active:null});
+const fresh=()=>({version:2,ranks:{},coins:0,best:0,kills:0,runs:0,bosses:0,cleared:0,start:1,weapon:0,sound:true,motion:true,active:null,pin:-1,seconds:0,record:null,scar:null});
+function restoreProfile(data){
+ const p=Object.assign(fresh(),data);
+ if(!data.version){
+  // The first version had no map, and its default retry always reset to wave 1.
+  if(p.start===1)p.start=p.cleared+1;
+  if(p.active){
+   const g=p.active;
+   g.rows=g.packs=g.packTime=g.waveTime=0;
+   // Carry the fraction of health left on each original mask into the new curve.
+   if(g.wave>=6)for(const e of g.enemies){
+    const ratio=e.hp/e.max;
+    e.max=Math.ceil((e.small?4:[11,8,25,8,14,16,70][e.k])*road.scale(g.wave));
+    e.hp=Math.ceil(ratio*e.max)
+   }
+  }
+ }
+ return p
+}
 function cost(node,p){
  const rank=p.ranks[node[0]]||0;
  // Keep the deepest 40-rank path attainable after other branches fill up.
@@ -69,6 +89,16 @@ function buy(path,i,p){
  if(gate(path,i,p)||p.coins<c||p.active)return false;
  p.coins-=c;p.ranks[n[0]]=(p.ranks[n[0]]||0)+1;return true
 }
+function recommend(p,run){
+ const priorities={might:2,speed:2,crit:1.25,pegs:1.5,gold:1.6,cell:run?.why===-1?2:1,guard:run?.why>=0?2:.75,luck:1.4,wide:p.weapon===1?1.5:.5,blast:p.weapon===2?1.5:.5};
+ let best=-1,price=Infinity;
+ paths.forEach((path,x)=>path.forEach((n,y)=>{
+  if(gate(path,y,p))return;
+  const c=cost(n,p),score=c/(priorities[n[0]]||1);
+  if(c<=p.coins&&score<price){best=x+y*5;price=score}
+ }));
+ return best
+}
 function pins(wave,rank,buff){
  const a=[],seed=Math.floor((wave-1)/3);
  for(let j=0;j<9;j++)for(let i=0;i<(j%2?8:7);i++){
@@ -82,6 +112,13 @@ function pins(wave,rank,buff){
   let n=i,peg=next(26,n);
   while(peg.k)peg=next(26,++n);
   peg.k=2
+ }
+ if(wave>=6){
+  for(let i=0;i<4;i++){
+   let n=i,peg=next(3,n);
+   while(peg.k)peg=next(3,++n);
+   peg.k=3
+  }
  }
  return a
 }
@@ -118,7 +155,7 @@ class Run{
    this.bullets=[];this.enemies=[];this.buff={};this.phase='ready';this.choices=[];
    this.populate(true)
   }
-  this.pegs=pins(this.wave,this.r,this.buff)
+  this.pegs=pins(this.wave,this.r,this.buff);this.realm=road.land(this.wave);this.pin=road.pinOf(this.wave,this.p)
  }
  level(k){return this.r[k]||0}
  save(){const {p,fx,r,pegs,...data}=this;return data}
@@ -129,7 +166,16 @@ class Run{
  count(){return Math.min(26,7+Math.floor((this.wave-1)*.85))}
  populate(first=false){
   const w=this.wave,n=this.count(),boss=w%5===0;
-  this.pegs=pins(w,this.r,this.buff);
+  this.pegs=pins(w,this.r,this.buff);this.realm=road.land(w);this.pin=road.pinOf(w,this.p);
+  this.packTime=0;this.packs=0;this.rows=0;this.waveTime=0;
+  if(w>=6){
+   this.total=0;this.killed=0;this.timer=0;
+   this.rows=(boss?4:6)+((w*7+Math.floor(w/5))%3)+(w>45?1:0)+(w>180?2:0)+(w>400?1:0)+(w>640?1:0)-(w<15?2:0);
+   for(let j=0;j<this.rows;j++)this.total+=road.formation(w,j).length;
+   if(boss){this.total++;this.mob(6,200,510)}
+   this.spawnPack();
+   return
+  }
   this.total=boss?1+Math.min(12,2+Math.floor(w/4)):n;
   this.killed=0;this.timer=0;
   if(boss){
@@ -141,29 +187,46 @@ class Run{
     if(w===1){
      [x,y,k]=[[200,407,0],[94,459,1],[306,459,1],[154,516,0],[246,516,0],[49,570,1],[351,570,1]][i]
     }else{
-     const cols=3+(w%3===0?1:0),row=Math.floor(i/cols),col=i%cols;
-     x=54+col*(292/(cols-1))+((row%2)*2-1)*15;
+     const col=i%3,row=Math.floor(i/3);
+     x=54+col*146+((row%2)*2-1)*15;
      y=480+row*76+(w%4===2?(col===1?0:45):w%4===3?(i%4)*18:(i%2)*29);
-     if(w%4===0)x=200+(col-(cols-1)/2)*86+Math.sin(row*1.8)*(cols===4?45:74);
+     if(w===4)x=200+(col-1)*86+Math.sin(row*1.8)*74;
      k=[0,1,0,0,1,1,0][(i+3*w)%7];
-     if(w>=2&&i%6===1)k=2;
+     if(i%6===1)k=2;
      if(w>=3&&i%5===2)k=3;
-     if(w>=4&&i%6===4)k=4;
-     if(w>=6&&i%8===0)k=5;
-     if(w>7&&i%4===3)k=2
+     if(w>=4&&i%6===4)k=4
     }
     this.mob(k,clamp(x,25,375),y)
    }
   }
  }
+ spawnPack(){
+  const row=this.packs++;
+  for(const a of road.formation(this.wave,row)){
+   const e=this.mob(a.k,a.x,(row?575:467)+a.y*.56);
+   e.drift=a.drift;
+   if(this.wave>=25&&e.id%7===0)e.ward=1;
+   if(this.wave>=45&&(row+this.wave)%4===1&&a.k===this.realm%6)e.speed*=1.34
+  }
+  this.packTime=1.38+((this.wave+row)%3)*.14
+ }
  mob(k,x,y,small=false){
   const w=this.wave;
-  const scale=(2.2+.92*(w-1))*Math.pow(1.13,w-1);
-  const hp=Math.ceil((small?4:[11,8,25,8,14,16,70][k])*scale);
+  const scale=road.scale(w);
+  const royal=w%road.span===0;
+  const hp=Math.ceil((small?4:k===6&&w>5?(royal?275:90):[11,8,25,8,14,16,70][k])*scale);
   const id=++this.uid;
   this.enemies.push({id,k,x,origin:x,y,hp,max:hp,r:small?13:[20,17,23,17,20,20,46][k],small,
-   speed:(small?36:[21,24,15,22,21,18,13][k])*(1.54+Math.min(2.4,(w-1)*.098))*(1-.04*this.level('snow'))*(this.buff.rich?1.12:1),
-   action:1.5+id%5*.29,cold:0,hit:0})
+   speed:(small?36:[21,24,15,22,21,18,13][k])*(1.54+Math.min(1.55,(w-1)*.019))*(1-.04*this.level('snow'))*(this.buff.rich?1.12:1),
+   action:1.5+id%5*.29,cold:0,hit:0,age:0});
+  const e=this.enemies.at(-1);
+  if(k===6){
+   if(w>5)e.speed*=royal?1.45:1.13;
+   if(royal)e.stages=2;
+   if(w>5)e.ward=(royal?5:1)+Math.floor(Math.min(8,w/125));
+   if(this.p.scar?.wave===w){e.hp=Math.min(e.max,this.p.scar.hp);e.ward=this.p.scar.ward||0;if(royal)e.stages=this.p.scar.stages??2}
+  }
+  return e
  }
  earn(amount,x,y){
   this.p.coins+=amount;this.earned+=amount;this.fx('gold',x,y,amount)
@@ -200,6 +263,17 @@ class Run{
   const charge=(pin.k?1:.5)*(s.k===2?1.6:s.k===1?.8:1)*12/Math.max(12,this.bullets.length);
   this.charge=Math.min(100,this.charge+charge*(this.buff.surge?2:1)*(1+.15*this.level('thunder')));
   this.fx('peg',pin.x,pin.y,pin.k,j);
+  if(pin.k===3&&!s.rune){
+   s.rune=true;
+   if(this.pin===1)this.create(0,400-s.x,s.y,0,245,s.power,2).rune=true;
+   if(this.pin===3)this.charge=Math.min(100,this.charge+8);
+   if(this.pin===4||this.pin===11){
+    for(const dx of [-132,132])this.create(this.pin===4?1:s.k,s.x,s.y,dx,150,s.power,2).rune=true
+   }
+   if(this.pin===7){
+    const bomb=this.create(2,s.x,s.y,0,250,s.power,2);bomb.rune=true;bomb.life=2.4
+   }
+  }
   if(pin.k===1){
    s.power=Math.min(16,s.power*2);
    if(Math.random()<this.level('loot')*.025)this.earn(1,pin.x,pin.y)
@@ -209,29 +283,63 @@ class Run{
    const twin=this.create(s.k,pin.x,pin.y+18,-s.vx||95,136,s.power,s.depth+1);twin.b=s.b;twin.pins=s.pins.slice()
   }
  }
+ guardian(e,speed,dt){
+  const id=this.realm,low=e.hp<e.max/2;
+  e.shield=(id===2||id===10)&&this.enemies.some(a=>a!==e&&a.hp>0&&a.y<e.y+40);
+  if(id===1)e.x=200+Math.sin(e.age*1.5)*151;
+  if(id===2)e.x=200+Math.sin(e.age*.56)*73;
+  if(id===8)e.x=200+Math.tanh(4*Math.sin(e.age*1.6))*125;
+  if(id===6||id===11)if(low)e.y-=speed*dt*.85;
+  if((id===4||id===11)&&low&&!e.summoned){
+   e.summoned=true;
+   this.total++;this.mob(4,e.x,e.y+76)
+  }
+  if([0,3,7,9,11].includes(id)&&e.action<0){
+   if(id===7){
+    for(const a of this.enemies)if(a!==e)a.y-=34;
+    e.action=3.1
+   }else{
+    if(id===0)e.x+=(200-e.x)*Math.min(1,dt*9);
+    e.y-=speed*dt*(id===9?3:1.85);
+    if(e.action<-.46)e.action=id===9?2.3:3.6
+   }
+  }
+ }
  damage(e,v,crit=false){
   if(e.hp<=0)return;
-  const n=Math.max(1,Math.round(v));
+  if(e.ward>0){
+   e.ward--;e.hit=.12;this.fx('break',e.x,e.y,e.ward);return
+  }
+  const n=Math.max(1,Math.round(v*(e.shield?.42:1)));
   e.hp-=n;e.hit=.115;
   if(this.buff.freeze)e.cold=2;
   if(e.hp<e.max*this.level('finish')*.04)e.hp=0;
+  // Realm guardians break away at the two marks on their life bar.
+  // Move the fight across the board and give the next escort a head start.
+  if(e.stages>0&&e.hp<=e.max*e.stages/3){
+   e.hp=Math.ceil(e.max*e.stages/3);
+   e.y=535;e.x=e.origin=e.stages===2?82:318;e.age=0;e.action=1.55;
+   e.stages--;e.ward=3;e.cold=0;
+   if(this.packs<this.rows)this.spawnPack();
+   this.fx('stage',e.x,e.y,3-e.stages)
+  }
   this.fx('hit',e.x,e.y,n,crit);
   if(e.hp>0)return;
   this.kills++;this.killed++;this.p.kills++;
   this.comboTime=1.65;this.streak++;this.bestCombo=Math.max(this.streak,this.bestCombo);
-  const value=(e.k===6?14:e.small?1:e.k===2?3:2)+Math.floor(this.wave/10);
+  const value=(e.k===6?14:e.small?1:e.k===2?3:2)+Math.floor(this.wave/130);
   // Carry partial coins so a Bounty rank pays even on 2-coin kills.
   const bounty=value*(1+this.level('luck')*.12)*(this.buff.rich?2:1)*(1+Math.min(10,this.streak-1)*.055)+(this.fraction||0);
   const reward=Math.floor(bounty);
   this.fraction=bounty-reward;
-  this.earn(reward,e.x,e.y);this.time=Math.min(this.maxTime,this.time+this.level('leech')*.01);
+  this.earn(reward,e.x,e.y);this.time=Math.min(this.maxTime,this.time+(this.killed<=32?this.level('leech')*.01:0));
   this.fx('kill',e.x,e.y,e.k,this.streak);
   if(e.k===4){
    this.total+=2;
    for(let sign of [-1,1])this.mob(1,clamp(e.x+sign*23,20,380),e.y+36,true)
   }
   if(e.k===6)this.p.bosses++;
-  if(this.buff.scorch&&this.kills%3===0)this.boom(e.x,e.y,52,14*this.power*1.10**Math.max(0,this.wave-4))
+  if(this.buff.scorch&&this.kills%3===0)this.boom(e.x,e.y,52,14*this.power*this.stormScale)
  }
  boom(x,y,r,v){
   this.fx('boom',x,y,r);
@@ -239,9 +347,15 @@ class Run{
  }
  hit(s,e){
   this.hits++;
-  const k=s.k,crit=Math.random()<.06+.06*this.level('crit');
-  const v=weapons[k][3]*this.power*s.power*(1+(.10+.05*this.level('pegs'))*s.b)*(crit?3+this.level('bite'):1)*(k===1?1+.15*this.level('wide'):k===2?1+.15*this.level('blast'):1);
+  const k=s.k,crit=s.rune&&this.pin===10||Math.random()<.06+.06*this.level('crit');
+  const effect=s.rune?this.pin:-1;
+  if(effect===6)for(const a of this.enemies)if(Math.hypot(a.x-e.x,a.y-e.y)<95)a.cold=Math.max(2,a.cold);
+  if(effect===9&&!s.hit.length)this.time=Math.min(this.maxTime,this.time+.045);
+  let v=weapons[k][3]*this.power*s.power*(1+(.10+.05*this.level('pegs'))*s.b)*(crit?3+this.level('bite'):1)*(k===1?1+.15*this.level('wide'):k===2?1+.15*this.level('blast'):1);
+  if(effect===5)v+=e.hp*.20;
+  if(effect===2&&(e.k===2||e.k===6))v*=3;
   const x=e.x,y=e.y;
+  if(effect===0)this.boom(x,y,68,v*.7);
   if(k===2)this.boom(x,y,75+this.level('blast')*10,v);
   else this.damage(e,v*(e.k===2&&v<25?.64:1),crit);
   if(Math.random()<this.level('spark')*.06||this.buff.storm&&this.hits%3===0){
@@ -252,21 +366,28 @@ class Run{
   s.hit.push(e.id);
   return k!==0||s.hit.length>=2+this.level('pierce')
  }
+ get stormScale(){
+  return this.wave<=5?1.10**Math.max(0,this.wave-4):.9+road.scale(this.wave)**.64*.075
+ }
  storm(){
   if(this.phase!=='live'||this.charge<100||!this.enemies.some(e=>e.hp>0&&e.y<=H+e.r))return false;
   this.charge=0;this.fx('storm',200,324);
   for(const e of this.enemies.slice())if(e.hp>0&&e.y<=H+e.r){
-   this.fx('zap',200,10,e.x,e.y);this.damage(e,24*this.power*(1+.30*this.level('fury'))*1.10**Math.max(0,this.wave-4))
+   e.ward=0;this.fx('zap',200,10,e.x,e.y);this.damage(e,24*this.power*(1+.30*this.level('fury'))*this.stormScale)
   }
   return true
  }
  won(){
   this.victories++;
+  // Keep the furthest cleared wave for quick retries, even during replays.
+  if(this.wave>=this.p.cleared)this.p.start=this.wave+1;
+  if(this.p.scar?.wave===this.wave)this.p.scar=null;
+  if(this.wave===FINISH&&!this.p.record)this.p.record={runs:this.p.runs,kills:this.p.kills,seconds:this.p.seconds};
   this.p.cleared=Math.max(this.wave,this.p.cleared);
   const boss=this.wave%5===0;
   this.time=Math.min(this.maxTime,this.time+(boss?3:1)+(this.buff.rebate?1:0));
   if(boss)this.hp=Math.min(this.maxHP,this.hp+1+this.level('mend'));
-  this.earn(4+this.wave,200,315);
+  this.earn(4+Math.min(100,this.wave)+(boss?Math.floor(this.wave*.6):0),200,315);
   this.fx('win',200,275,this.wave,boss);
   this.phase='gap';this.timer=.95
  }
@@ -283,12 +404,17 @@ class Run{
   this.phase='live';this.populate();this.fx('wave',200,225,this.wave)
  }
  over(why){
+  const boss=this.enemies.find(e=>e.k===6&&e.hp>0);
+  if(boss&&this.wave>this.p.cleared)this.p.scar={wave:this.wave,hp:boss.hp,ward:boss.ward,stages:boss.stages};
   this.why=why;this.phase='over';this.p.active=null;this.fx('over',200,300,why)
  }
  step(dt,aim,fire){
   if(this.phase==='gap'){
    this.timer-=dt;
    if(this.timer<=0){
+    if(this.wave%road.span===0&&this.wave<=FINISH){
+     this.over(-3);return
+    }
     const options=perks.filter(q=>!this.buff[q[0]]);
     if(options.length&&this.victories%3===0){
      this.choices=[];
@@ -299,15 +425,20 @@ class Run{
    return
   }
   if(this.phase!=='live')return;
-  this.clock+=dt;this.time-=dt;this.cool-=dt;
+  this.clock+=dt;this.p.seconds+=dt;this.waveTime+=dt;this.time-=dt;this.cool-=dt;
   if((this.comboTime-=dt)<=0)this.streak=0;
   if(fire&&this.cool<=0)this.drop(aim);
   if(this.level('wisp')&&(this.spirit-=dt)<=0){
    this.spirit=3/this.level('wisp');this.create(0,20+Math.random()*360,38)
   }
+  if(this.packs<this.rows){
+   this.packTime-=dt;
+   if(!this.enemies.length)this.packTime=Math.min(.59,this.packTime);
+   if(this.packTime<=0)this.spawnPack()
+  }
   for(let i=this.bullets.length-1;i>=0;i--){
    const s=this.bullets[i];s.life+=dt;
-   if(this.buff.homing){
+   if(this.buff.homing||s.rune&&this.pin===8){
     let d=130,target;
     for(const e of this.enemies){
      const dist=Math.hypot(e.x-s.x,e.y-s.y);
@@ -332,24 +463,32 @@ class Run{
   for(const e of this.enemies){
    if(e.hp<=0)continue;
    e.hit-=dt;e.cold-=dt;e.action-=dt;
+   e.age=(e.age||0)+dt;
    const speed=e.speed*(e.cold>0?.45:1);
    e.y-=dt*speed*(e.k===3&&e.action<0?4:1);
    if(e.k===3&&e.action<-.5)e.action=3.3;
-   if(e.k===1||e.k===6||e.k===4)e.x=clamp(e.origin+Math.sin(this.clock*(e.k===6?.93:1.85)+e.id)*Math.min(this.timer+this.clock,1)*(e.k===6?122:e.k===4?47:27),e.r+2,W-e.r-2);
+   if(e.k===1||e.k===6||e.k===4){
+    const center=e.k===6?200:e.origin;
+    const arc=Math.sin(this.clock*(e.k===6?.93:1.85)+e.id)*(e.k===6?122:e.k===4?47:27);
+    e.x=clamp(e.origin+(center+arc-e.origin)*Math.min(e.age,1),e.r+2,W-e.r-2)
+   }
+   if(e.drift)e.x=clamp(e.origin+e.drift*Math.sin(e.age*1.45)*61,23,377);
+   if(e.k===6&&this.wave>5)this.guardian(e,speed,dt);
    if(e.k===5&&e.action<=0){
     e.action=3;
     for(const a of this.enemies)if(a.hp>0&&a.hp<a.max&&a!==e&&Math.hypot(a.x-e.x,a.y-e.y)<120){
-     a.hp=Math.min(a.max,a.hp+Math.ceil(a.max*.16));this.fx('heal',a.x,a.y)
+     a.hp=Math.min(a.stages===undefined?a.max:Math.ceil(a.max*(a.stages+1)/3),a.hp+Math.ceil(a.max*.16));this.fx('heal',a.x,a.y)
     }
    }
    if(e.y-e.r<GATE){
-    this.hp-=e.k===6?this.hp:1;e.hp=0;this.fx('leak',e.x,GATE);
+    this.hp-=e.k===6?this.hp:1;
+    if(e.k!==6)e.hp=0;this.fx('leak',e.x,GATE);
     if(this.hp<=0){this.over(e.k);return}
    }
   }
   this.enemies=this.enemies.filter(e=>e.hp>0);
-  if(!this.enemies.length){this.won();return}
+  if(!this.enemies.length&&!(this.packs<this.rows)){this.won();return}
   if(this.time<=0){this.time=0;this.over(-1)}
  }
 }
-if(typeof module!=='undefined')module.exports={Run,fresh,paths,cost,buy,perks,gate,STEP,fly};
+if(typeof module!=='undefined')module.exports={restoreProfile,FINISH,road,recommend,Run,fresh,paths,cost,buy,perks,gate,STEP,fly};

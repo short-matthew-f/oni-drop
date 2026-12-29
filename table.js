@@ -52,11 +52,14 @@ function halo(color){
  g.fillStyle=grad;g.fillRect(0,0,96,96);return canvas
 }
 const lights=['#50cfff','#ffac23','#b448ff','#ff3449','#09ffe6'].map(halo);
-const beadColors=['#94e4ff','#ffe867','#eaa8ff'];
+const beadColors=['#94e4ff','#ffe867','#eaa8ff','#64ffe0'];
 const wicon=['kunai','star','bomb'];
 function pearl(x,y,k,light){
  sprite(lights[k],x,y,(k?47:31)+light*25);
- if(k)sprite(icon(k===1?'pin':'split'),x,y,23+light*5);
+ if(k===3){
+  disc(x,y,11.5,ink);disc(x,y,10,'#6fffd2');disc(x,y,8,'#153043');
+  sprite(icon(road.realms[game.pin].icon),x,y,17+light*5)
+ }else if(k)sprite(icon(k===1?'pin':'split'),x,y,23+light*5);
  else{
   rect(x-4,y-7,8,15,ink);rect(x-7,y-4,14,10,ink);rect(x-6,y-6,12,12,ink);
   rect(x-4,y-5,8,11,'#3a79cb');rect(x-5,y-3,10,7,'#5bb0ee');
@@ -75,28 +78,31 @@ function puff(x,y,c,n=8){
  }
 }
 function addFx(type,x,y,life,a,b,dx=0,dy=0){
- if(fx.length<260)fx.push({type,x,y,life,max:life,a,b,dx,dy})
+ if(fx.length<140||type==='win'||type==='zap')fx.push({type,x,y,life,max:life,a,b,dx,dy})
 }
 function emit(type,x,y,a,b){
  switch(type){
   case 'peg':
    flashes[b]=1;
-   if(a)puff(x,y,beadColors[a],4);
-   if(a===1)addFx('txt',x,y-12,.48,'×2','#ffe67b',22,-44);
+   if(a&&game.bullets.length<42)puff(x,y,beadColors[a],4);
+   if(a===1&&game.bullets.length<42)addFx('txt',x,y-12,.48,'×2','#ffe67b',22,-44);
    break;
+  case 'stage':
+   shake=4;puff(x,y,'#ffae47',14);addFx('win',200,200,.8,a===3?'FINAL STAND':'SECOND WIND',null,0,-22);sfx('boom');break;
+  case 'break':puff(x,y,'#6eefff',5);addFx('txt',x,y-12,.4,a?'−1':'BREAK','#91f6ff',0,-48);break;
   case 'boom':addFx('ring',x,y,.33,a,'#ff942b');puff(x,y,'#ffb535',13);shake=Math.max(shake,3);break;
-  case 'hit':addFx('txt',x+rand()*12-6,y-14,.51,a+(b?'!':''),b?'#ff9f34':'white',0,-55);break;
-  case 'gold':addFx('gold',x+12,y,.68,a,'#ffdf54',25,-32);break;
+  case 'hit':if(fx.length<52)addFx('txt',x+rand()*12-6,y-14,.51,fmt(a)+(b?'!':''),b?'#ff9f34':'white',0,-55);break;
+  case 'gold':if(fx.length<68)addFx('gold',x+12,y,.68,a,'#ffdf54',25,-32);break;
   case 'kill':puff(x,y,['#ff5562','#22ffef','#bc81ff','#ffe67b','#ff69d2','#53ef7f','#ff5252'][a],a===6?36:9);shake=Math.max(shake,a===6?6:1.3);break;
   case 'zap':addFx('zap',x,y,.24,a,b);break;
   case 'storm':glow=1;shake=4;break;
   case 'heal':addFx('txt',x,y,.48,'+','#62ff9b',0,-52);break;
   case 'leak':danger=1;shake=5;puff(x,y,'#ff4862',16);addFx('txt',x,y+35,.7,'−1','#ff526d',0,10);break;
   case 'win':
-   addFx('win',x,y,.93,b?'CHECKPOINT · '+(a+1):'WAVE '+a+' CLEAR',null,0,-18);
+   addFx('win',x,y,.93,b?'GATE '+a+' CLEAR':'WAVE '+a+' CLEAR',null,0,-18);
    addFx('txt',x,y+27,.93,'+'+((b?3:1)+(game.buff.rebate?1:0))+'s ENERGY','#7ffaff',0,-18);
    break;
-  case 'wave':addFx('win',x,y,.83,a%5===0?'ONI KING':'WAVE '+a,null,0,-22);break
+  case 'wave':addFx('win',x,y,.83,a%5===0?road.region(a).boss.toUpperCase():'WAVE '+a,null,0,-22);break
  }
  sfx(type,a)
 }
@@ -109,9 +115,9 @@ function drawFx(dt){
   ctx.globalAlpha=Math.min(1,f*2);
   switch(p.type){
    case 'spark':p.dy+=dt*285;rect(x,y,b*f+1,b*f+1,a);break;
-   case 'gold':sprite(icon('coin'),x-8,y,17);label('+'+a,x+11,y,14,b);break;
+   case 'gold':sprite(icon('coin'),x-8,y,17);label('+'+fmt(a),x+11,y,14,b);break;
    case 'txt':label(a,x,y,b==='white'?16:20,b);break;
-   case 'win':label(a,x,y,30,'#ffde65',7);break;
+   case 'win':label(a,x,y,Math.min(28,375/a.length*1.45),'#ffde65',7);break;
    case 'zap':
     ctx.beginPath();ctx.moveTo(x,y);
     for(let u=.1;u<1;u+=.12)ctx.lineTo(x+u*(a-x)+rand()*28-14,y+u*(b-y));
@@ -139,9 +145,10 @@ function guide(game,aim){
 }
 function draw(game,aim,t,dt){
  ctx.clearRect(0,0,W,H);ctx.save();
- if(game.p.motion&&shake>.1)ctx.translate((rand()-.5)*shake*2,(rand()-.5)*shake*2);
+ if(dt&&game.p.motion&&shake>.1)ctx.translate((rand()-.5)*shake*2,(rand()-.5)*shake*2);
  shake*=Math.pow(.00005,dt);
- for(let i=0;i<26;i++){
+ season(game.realm,ctx,t,game.p.motion);
+ if(!game.realm)for(let i=0;i<26;i++){
   const x=(i*89+30+Math.sin(i+t*.6)*24+400)%400,y=(i*145+t*(5+i%9))%620;
   ctx.globalAlpha=.26+.19*Math.sin(t*2+i);
   rect(x,y,2+i%4,2,i%3?'#ff96ad':'#ffcb69')
@@ -170,30 +177,46 @@ function draw(game,aim,t,dt){
  sprite(icon(wicon[w]),aim,25,32);
  for(const u of [-1,1])for(let i=0;i<3;i++)rect(aim+u*(22+i*3)-1,15+i*3,3,15-i*6,'#ffd96a');
  for(let j=0;j<4;j++)rect(aim-7+2*j,46+2*j,14-4*j,2,'#ffd557');
+ // Never hide a mask behind a late-game volley. Use a shorter trail
+ // and draw the weapons at their collision diameter on crowded boards.
+ const density=clamp((game.bullets.length-20)/65,0,1);
+ const trailSize=Math.round(7-5*density);
+ for(const s of game.bullets){
+  const color=s.rune?'#64ffe0':s.power>1?'#ffcd53':weapons[s.k][4];
+  if(dt){
+   s.trail.push([s.x,s.y]);
+   if(s.trail.length>trailSize)s.trail.splice(0,s.trail.length-trailSize)
+  }
+  for(let i=0;i<s.trail.length;i++){
+   ctx.globalAlpha=.1+i*.08;
+   disc(...s.trail[i],s.r*(.15+i*.11),color)
+  }
+  ctx.globalAlpha=1-density*.8;
+  sprite(lights[s.power>1||s.k===2?1:s.k===1?2:0],s.x,s.y,s.r*5);
+  ctx.globalAlpha=1-.22*density;
+  ctx.save();ctx.translate(s.x,s.y);ctx.rotate(s.k===0?-Math.atan2(s.vx,s.vy):s.spin);
+  sprite(icon(wicon[s.k]),0,0,s.r*(2.5-.6*density)+5*(1-density));ctx.restore()
+ }
+ ctx.globalAlpha=1;
  for(const e of game.enemies){
   if(e.hp<=0||e.y>H+e.r)continue;
   const x=Math.round(e.x),y=Math.round(e.y),k=e.k;
   const size=Math.round(e.r*2.7*(e.hit>0?1.12:1));
   sprite(lights[[3,4,2,1,3,4,1][k]],x,y,size*1.82);
   const frame=Math.floor(t*2.6+e.id*.42)%2;
-  sprite(Yokai(k,frame),x,y,size);
+  sprite(k===6?crown(game.realm,frame):Yokai(k,frame),x,y,size);
+  if(e.ward||e.shield){
+   ctx.strokeStyle=e.ward?'#88f4ff':'#ffb934';ctx.lineWidth=2.5;
+   ctx.beginPath();ctx.arc(x,y,size*.52,0,Math.PI*2);ctx.stroke();
+   if(k===6)label(e.ward?'WARD ×'+e.ward:'GUARDED',x,y-size*.58,13,ctx.strokeStyle)
+  }
   if(e.hit>0)disc(x,y,e.r,'#fff7');
   if(e.cold>0)disc(x,y,e.r,'#43edff56');
-  if(k===3&&e.action<.7)label('!',x,y-28,20,'#ffcf42');
+  if((k===3||k===6&&game.wave>5&&[0,3,7,9,11].includes(game.realm))&&e.action<.7)label('!',x+(k===6?50:0),y-28,20,'#ffcf42');
   const l=e.r*1.7,bh=k===6?7:4,by=y+size*.46;
   rect(x-l/2-2,by-2,l+4,bh+4,ink);rect(x-l/2,by,l,bh,'#4e243e');
-  rect(x-l/2,by,l*e.hp/e.max,bh,'#ff405d');rect(x-l/2,by,l*e.hp/e.max,1,'#ff97a2')
- }
- for(const s of game.bullets){
-  const color=s.power>1?'#ffcd53':weapons[s.k][4];
-  for(let i=0;i<s.trail.length;i++){
-   ctx.globalAlpha=.1+i*.08;
-   disc(...s.trail[i],s.r*(.15+i*.11),color)
-  }
-  if(dt){s.trail.push([s.x,s.y]);if(s.trail.length>7)s.trail.shift()}
-  ctx.globalAlpha=1;sprite(lights[s.power>1||s.k===2?1:s.k===1?2:0],s.x,s.y,s.r*5);
-  ctx.save();ctx.translate(s.x,s.y);ctx.rotate(s.k===0?-Math.atan2(s.vx,s.vy):s.spin);
-  sprite(icon(wicon[s.k]),0,0,s.r*2.5+5);ctx.restore()
+  rect(x-l/2,by,l*e.hp/e.max,bh,'#ff405d');rect(x-l/2,by,l*e.hp/e.max,1,'#ff97a2');
+  if(e.stages!==undefined)for(const a of [-1,1])rect(x+a*l/6-1,by,2,bh,ink)
  }
  if(game.phase==='ready'){
   const y=333+Math.sin(t*3)*2;
@@ -203,11 +226,25 @@ function draw(game,aim,t,dt){
    for(let j=-2;j<=2;j++)rect(x+Math.abs(j)*sign*3-2,y+j*3-1,5,3,'#ffad38')
   }
   label('HOLD & DRAG TO DROP',200,y+1,17,'#fff5cc',2);
- }else if(game.comboTime>0&&game.streak>=3)label(game.streak+'× COMBO',200,85,19,'#ffcf54');
+  if(game.wave>5){
+   const boss=game.wave%5===0,pin=road.realms[game.pin];
+   label(boss?road.region(game.wave).boss.toUpperCase():pin.pin.toUpperCase()+' PEG',200,366,16,boss?'#ffdf79':'#7fffe1');
+   const hint=boss?'Storm strips the blue ward':pin.desc;
+   label(hint,200,385,Math.min(14,640/hint.length),'#fff')
+  }
+ }
+ if(game.phase==='live'&&game.rows){
+  const n=game.rows;
+  for(let i=0;i<n;i++){
+   const x=200+(i-(n-1)*.5)*14;
+   rect(x-6,628,12,6,ink);rect(x-5,629,10,4,i<game.packs?'#ffcb52':'#716492')
+  }
+ }
  if(glow>0||danger>0){
   ctx.globalAlpha=(glow+danger)*.22;rect(0,0,W,H,glow?'#60f6ff':'#ff1431');
   ctx.globalAlpha=1;glow=Math.max(0,glow-dt*4);danger=Math.max(0,danger-dt*4)
  }
  drawFx(dt);
+ if(game.phase==='live'&&game.comboTime>0&&game.streak>=3)label(game.streak+'× COMBO',200,85,19,'#ffcf54');
  ctx.restore()
 }

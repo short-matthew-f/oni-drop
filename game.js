@@ -2,7 +2,10 @@
 const $=id=>document.getElementById(id),sheet=$('sheet'),content=$('content');
 const key='oni-drop.v1';
 let p=fresh();
-try{Object.assign(p,JSON.parse(localStorage.getItem(key))||{})}catch{}
+try{
+ const savedRun=JSON.parse(localStorage.getItem(key));
+ if(savedRun)p=restoreProfile(savedRun)
+}catch{}
 let game=new Run(p,emit,p.active),mode='',aim=p.active?.aim??208,ptr=null,queued=false,space=false,dir=0;
 let last=0,acc=0,elapsed=0,autosave=0,selected=0,noticeTimer,audioCtx,saved=true;
 const buttons=[...document.querySelectorAll('.weapon')];
@@ -48,7 +51,7 @@ function sfx(type,a=0){
   case 'tap':tone(580,850,.07,.038,'triangle');break
  }
 }
-const fmt=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=10000?(n/1000).toFixed(1)+'k':n.toLocaleString('en-US');
+const fmt=n=>n>=1e9?(n/1e9).toPrecision(3)+'B':n>=1e6?(n/1e6).toFixed(1)+'M':n>=10000?(n/1000).toFixed(1)+'k':n.toLocaleString('en-US');
 function picture(name){
  const c=document.createElement('canvas');c.width=c.height=24;c.getContext('2d').drawImage(icon(name),0,0);return c
 }
@@ -61,7 +64,7 @@ function fill(id,n){
 }
 function hud(){
  const g=game;
- setText('number',String(g.wave).padStart(2,'0'));setText('kills',g.killed+' / '+g.total);
+ setText('region',road.title(g.wave));setText('number',String(g.wave).padStart(2,'0'));setText('kills',g.killed+' / '+g.total);
  setText('time',Math.ceil(g.time)+'s');setText('cash',fmt(p.coins));
  fill('progress',100*g.killed/g.total);fill('bar',100*g.time/g.maxTime);fill('storm',g.charge);
  document.querySelector('main').classList.toggle('low',g.time<=5);
@@ -121,6 +124,7 @@ $('storm').onclick=strike;
 $('forge').onclick=()=>openForge();
 $('sound').onclick=toggleSound;
 $('pause').onclick=pause;
+$('map').onclick=()=>atlas();
 function toggleSound(){p.sound=!p.sound;unlockAudio();refresh();sfx('tap');save()}
 function hide(){
  mode='';sheet.close();content.replaceChildren();last=0;refresh();save()
@@ -132,49 +136,96 @@ function retry(){
 function show(name,body){
  mode=name;release();$('notice').hidden=true;save();
  content.innerHTML=body;images(content);
+ for(const c of content.querySelectorAll('[data-king]'))c.getContext('2d').drawImage(crown(+c.dataset.king),0,0);
  if(!sheet.open)sheet.showModal();
+ if(name==='pause')content.querySelector('.gold').focus({preventScroll:true});
  if(name!=='forge')sheet.scrollTop=0
 }
 const closeBtn='<button class="close" aria-label="Close" data-do="back">'+pic('close')+'</button>';
 const action=(key,txt,cls='')=>'<button data-do="'+key+'" class="'+cls+'">'+txt+'</button>';
 const coins=n=>'<span class="coins">'+pic('coin')+fmt(n)+'</span>';
 const header=(txt,extra='',close=true)=>'<div class="row"><h1>'+txt+'</h1>'+extra+(close?closeBtn:'')+'</div>';
+function keeper(id,size=44){
+ return '<canvas aria-hidden="true" width="40" height="40" style="width:'+size+'px" data-king="'+id+'"></canvas>'
+}
+const duration=sec=>Math.floor(sec/3600)+'h '+Math.floor(sec/60)%60+'m';
+const pinText=id=>'<div class="legend pininfo">'+pic(road.realms[id].icon)+'<div><b>'+road.realms[id].pin+' peg</b><small>'+road.realms[id].desc+'</small></div></div>';
+let fromMap='',viewRealm=0;
+function atlas(id){
+ if(mode!=='atlas'){
+  fromMap=mode;
+  viewRealm=active()?game.realm:road.land(p.start)
+ }
+ if(id!==undefined)viewRealm=id;
+ const a=road.realms[viewRealm],start=a.id*road.span+1,end=start+road.span-1;
+ const unlocked=p.cleared>=start-1,won=p.cleared>=end;
+ const medals=road.realms.map(r=>{
+  const done=p.cleared>=(r.id+1)*road.span;
+  return action('realm-'+r.id,keeper(r.id)+'<span>'+String(r.id+1).padStart(2,'0')+(done?' ✓':'')+'</span>',
+    'medal'+(viewRealm===r.id?' selected':'')+(done?' owned':p.cleared<r.id*road.span?' later':''))
+ }).join('');
+ const total=Math.min(12,Math.floor(p.cleared/road.span));
+ let jump='';
+ if(!active()&&unlocked){
+  const available=[];
+  for(let w=start;w<=Math.min(end,p.cleared+1);w+=5)available.push(w);
+  if(p.cleared+1<=end&&!available.includes(p.cleared+1))available.push(p.cleared+1);
+  const dest=available.includes(p.start)?p.start:available.at(-1);
+  if(p.cleared)jump='<div class="row run"><select aria-label="Starting wave" id="destination">'+available.map(w=>'<option value="'+w+'" '+(w===dest?'selected':'')+'>Wave '+w+'</option>').join('')+'</select>'+action('jump','Play here')+'</div>'
+ }
+ show('atlas',header('Realms',total+' / 12')+
+  '<small>'+(p.cleared>=FINISH?'Campaign complete · Endless unlocked'+(p.record?' · '+duration(p.record.seconds)+' in battle':''):'Clear wave '+FINISH+' to defeat the Eclipse Dragon.')+'</small>'+
+  '<div class="medals">'+medals+'</div>'+
+  '<div class="realmInfo"><h2>'+a.name+'<small>'+start+'–'+end+'</small></h2>'+
+  '<p>'+a.boss+' · '+a.hint+'</p>'+pinText(a.id)+'</div>'+
+  (active()?'<small>Change pegs and starting wave between runs.</small>':
+    !unlocked?'<small>Unlock by clearing wave '+(start-1)+'.</small>':
+    won?action('carry',p.pin===a.id?'Use local pegs':'Carry '+a.pin+' pegs to every realm'):
+    '<small>Clear wave '+end+' to carry this peg into other realms.</small>')+
+  (p.pin>=0?'<small>Carrying '+road.realms[p.pin].pin+' pegs · replaces the local peg.</small>':'')+
+  jump+action(active()?'resume':'latest',active()?'Resume':(p.cleared>=FINISH?'Endless':'Continue')+' · Wave '+(p.cleared+1),'gold'));
+}
 function pause(){
  const buffs=perks.filter(q=>game.buff[q[0]]);
  show('pause',header(active()?'Paused':'How to play')+
- '<p>Hold and drag to rain weapons. Stop the masks before they reach the red line. Clear a wave for +1s of energy. Beat a boss for +3s and a checkpoint.</p>'+
- '<div class="legend">'+pic('pin')+'Gold pegs double damage.'+pic('split')+'Violet pegs copy weapons.'+pic('storm')+'Tap a full Storm to hit the entire board.</div>'+
- '<p>Keep all coins when a run ends. Spend them in the Forge for permanent upgrades.</p>'+
+  action('back',active()?'Resume':'Play','gold')+
+ action('map',keeper(game.realm,36)+road.title(game.wave)+' · Map')+
+ '<p>Hold and drag to rain weapons. Stop the masks at the red line. Each clear saves your place and gives +1s of energy, or +3s for a boss.</p>'+
+ (game.wave>=6?pinText(game.pin):'')+
+ '<div class="legend">'+pic('pin')+'Gold pegs double damage.'+pic('split')+'Violet pegs copy weapons.'+pic('storm')+'Storm breaks blue wards and hits the board.</div>'+
+ (game.wave%5===0?'<p>'+road.region(game.wave).boss+' · '+road.region(game.wave).hint+'</p>':'')+
+ '<p>Keep your coins after each run. Buy permanent upgrades in the Forge.</p>'+
  (buffs.length?'<div class="boons">'+buffs.map(q=>'<small>'+q[1]+' · '+q[2]+'</small>').join('')+'</div>':'')+
  '<small class="keys">Move ← → · Drop Space · Weapons 1–3 · Storm X</small>'+
  '<div class="row options">'+action('sound',pic(p.sound?'sound':'mute')+(p.sound?'Sound on':'Muted'))+action('motion','Shake '+(p.motion?'on':'off'))+'</div>'+
- '<small>Best wave '+p.best+' · '+fmt(p.kills)+' kills · '+p.runs+' runs · '+p.bosses+' bosses</small>'+
+ '<small>Best wave '+p.best+' · '+fmt(p.kills)+' kills · '+p.runs+' runs · '+duration(p.seconds)+' in battle</small>'+
  action('update','Check for updates','plain')+
- (active()?action('forge','End run & forge'):'')+action('back',active()?'Resume':'Play','gold'))
+ (active()?action('forge','End run & forge'):''))
 }
 function openForge(){
+ if(game.phase==='gap'&&game.wave%road.span===0&&game.wave<=FINISH){
+  game.over(-3);results();return
+ }
  if(active()){
   show('bank',header('End run?')+'<p>You keep all '+fmt(game.earned)+' coins earned this run. Run charms expire when you leave.</p>'+action('back','Keep playing')+action('bank','End run & forge','gold'));return
  }
- const nodes=paths.flatMap((path,x)=>path.map((n,y)=>({id:x+5*y,price:cost(n,p),open:!gate(path,y,p)})));
- selected=game.phase==='over'&&game.why===-1&&game.level('cell')<25&&p.coins>=cost(paths[2][0],p)?2:(nodes.filter(n=>n.open).sort((a,b)=>a.price-b.price)[0]?.id??0);
+ const next=recommend(p,game);
+ selected=next>=0?next:0;
  forge()
 }
 function forge(){
- let tree='';
+ let tree='';const advice=recommend(p,game);
  for(let i=0;i<25;i++){
   const path=paths[i%5],y=Math.floor(i/5),node=path[y],rank=p.ranks[node[0]]||0,lock=gate(path,y,p);
-  const cls='node'+(i===selected?' selected':'')+(rank?' owned':'')+(lock&&lock!=='Max'?' locked':!lock&&p.coins>=cost(node,p)?' can':'');
+  const cls='node'+(i===advice?' advice':'')+(i===selected?' selected':'')+(rank?' owned':'')+(lock&&lock!=='Max'?' locked':!lock&&p.coins>=cost(node,p)?' can':'');
   tree+='<button aria-label="'+node[1]+' rank '+rank+'" class="'+cls+'" data-do="n'+i+'">'+pic(node[6])+'<em>'+(lock&&lock!=='Max'?pic('lock'):rank)+'</em></button>'
  }
  const path=paths[selected%5],y=Math.floor(selected/5),node=path[y],lock=gate(path,y,p),price=cost(node,p),rank=p.ranks[node[0]]||0;
- const pick=p.cleared<5?'':'<label class="row">Start at wave <select id="checkpoint">'+Array.from({length:Math.floor(p.cleared/5)+1},(_,i)=>'<option '+(p.start===1+i*5?'selected':'')+'>'+(1+i*5)+'</option>').join('')+'</select></label>';
  show('forge',header('Forge',coins(p.coins))+
- '<small>Permanent upgrades · Buy a rank to open the next node.</small><div class="tree">'+tree+'</div>'+
+ '<small>Permanent ranks · Follow each path down. The star marks a suggested upgrade.</small><div class="tree">'+tree+'</div>'+
  '<div class="info"><h2>'+node[1]+' <small>'+rank+' / '+node[3]+'</small></h2><p>'+node[2]+'</p></div>'+
  '<button class="'+(!lock&&p.coins>=price?'gold':'')+'" data-do="buy" '+(lock||price>p.coins?'disabled':'')+'>'+(lock?(lock==='Max'?'Max rank':'Requires '+lock):'Upgrade '+coins(price))+'</button>'+
- '<div class="row run">'+pick+action('retry',pic('play')+'Play'+(pick?'':' · Wave 1'))+'</div>');
- if(pick)$('checkpoint').onchange=e=>{p.start=Number(e.target.value);save()}
+ '<div class="row run">'+action('map','Map')+action('retry',pic('play')+'Wave '+p.start)+'</div>');
 }
 function pick(){
  show('pick',header('Pick a charm','',false)+'<p>Lasts until this run ends. Next up, wave '+(game.wave+1)+'.</p>'+
@@ -183,18 +234,41 @@ function pick(){
  }).join(''))
 }
 function results(){
- const g=game;
+ const g=game,a=road.realms[g.realm];
+ if(g.why===-3){
+  const end=g.wave===FINISH;
+  const dest=road.region(p.cleared+1);
+  show('over',header(end?'Dawn returns':'Realm cleared','',false)+
+    '<div class="victory">'+keeper(g.realm,94)+'<h2>'+a.boss+' defeated</h2><small>'+a.name+' · Wave '+g.wave+'</small></div>'+
+    (end?'<p>The Eclipse Dragon falls. Lanterns light the road all the way back to the first gate.</p><small>First clear · '+duration(p.record.seconds)+' in battle · '+p.record.runs+' runs · '+fmt(p.record.kills)+' kills</small>':
+    '<p>'+road.title(p.cleared+1)+' lies ahead. '+dest.hint+'</p>')+
+    pinText(g.realm)+'<small>You can now carry this peg into any realm from the map.</small>'+
+    action('latest',end?'Enter Endless':'Continue · Wave '+(p.cleared+1),'gold')+
+    '<div class="row run">'+action('map','Realms')+action('forge','Forge '+coins(p.coins))+'</div>');
+  return
+ }
  const why=g.why===-1?'Out of energy':g.why===-2?'Coins banked':'Gate broken';
- const tip=g.why===-1?(g.level('cell')<25?'Buy Spirit well in the Forge to start with more time. Each wave you clear restores energy.':'Clear waves to restore energy. Boss waves give you three seconds.'):g.why===-2?'Your coins are safe.':foes[g.why]+' got through. '+hints[g.why];
- const checkpoint=1+5*Math.floor(p.cleared/5);
+ const n=recommend(p,g);
+ const item=n<0?null:paths[n%5][Math.floor(n/5)];
+ const boss=g.enemies.find(e=>e.k===6&&e.hp>0);
+ const hp=boss?Math.max(1,Math.ceil(100*boss.hp/boss.max)):0;
+ const tip=boss?a.boss+' · '+hp+'% HP remaining. '+a.hint:g.why===-1?'Clear waves to recover energy.':foes[g.why]+' got through. '+hints[g.why];
  show('over',header(why,'',false)+
  '<h2 class="score">Wave '+g.wave+' <small>Best '+p.best+'</small></h2>'+
  '<div class="summary"><div>'+coins(g.earned)+'<small>Earned</small></div><div>'+g.kills+'<small>Kills</small></div><div>'+g.bestCombo+'×<small>Best combo</small></div></div><p>'+tip+'</p>'+
- (checkpoint>p.start?'<p>Wave '+checkpoint+' is available in the Forge.</p>':'')+
- action('forge',pic('anvil')+'Forge '+coins(p.coins),'gold')+action('retry','Retry · Wave '+p.start))
+ (boss&&hp<100&&p.scar?.wave===g.wave?'<small>Boss damage carries over to your retry.</small>':'')+
+ (item?'<small>Try '+item[1]+' · '+item[2]+'</small>':'')+
+ action('forge',pic('anvil')+'Forge '+coins(p.coins),item?'gold':'')+action('retry','Retry · Wave '+p.start,item?'':'gold'))
 }
 function back(){
  if(mode==='pick'||mode==='over')return;
+ if(mode==='atlas'){
+  if(fromMap==='pause')pause();
+  else if(fromMap==='forge')forge();
+  else if(fromMap==='over')results();
+  else if(active())hide();else retry();
+  return
+ }
  if(mode==='forge')retry();else hide()
 }
 sheet.oncancel=e=>{e.preventDefault();back()};
@@ -204,6 +278,14 @@ content.onclick=async e=>{
  sfx('tap');
  if(act==='back')back();
  if(act==='retry')retry();
+ if(act==='map')atlas();
+ if(act==='resume')hide();
+ if(act.startsWith('realm-'))atlas(Number(act.slice(6)));
+ if(act==='carry'&&!active()&&p.cleared>=(viewRealm+1)*road.span){
+  p.pin=p.pin===viewRealm?-1:viewRealm;game.pin=road.pinOf(game.wave,p);atlas(viewRealm);sfx('buy')
+ }
+ if(act==='latest'&&!active()){p.start=p.cleared+1;retry()}
+ if(act==='jump'&&!active()){p.start=Number($('destination').value);retry()}
  if(act==='forge')openForge();
  if(act==='bank'){game.over(-2);save();openForge()}
  if(act==='sound'){toggleSound();pause()}
@@ -229,9 +311,10 @@ function tick(now){
   elapsed+=dt;acc+=dt;
   while(acc>=STEP){
    aim=clamp(aim+dir*STEP*295,17,383);
-   const prev=game.shots;
+   const prev=game.shots,phase=game.phase;
    game.step(STEP,aim,ptr!==null||space||queued);
    if(game.shots!==prev)queued=false;
+   if(phase==='live'&&game.phase==='gap'){save();autosave=0}
    acc-=STEP
   }
   hud();
